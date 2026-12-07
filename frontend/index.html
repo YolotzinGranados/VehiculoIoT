@@ -1,0 +1,529 @@
+<!doctype html>
+<html lang="es-MX">
+<head>
+  <meta charset="utf-8">
+  <meta
+    name="viewport"
+    content="width=device-width, initial-scale=1, viewport-fit=cover"
+  >
+  <meta name="theme-color" content="#fec70a">
+  <meta name="description" content="Control y monitoreo remoto para vehículo IoT." >
+  <title>Control IoT | Yolotzin</title>
+  <link rel="icon" type="image/svg+xml" href="./favicon.svg">
+  <link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin>
+  <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet" integrity="sha384-QWTKZyjpPEjISv5WaRU9OFeRpok6YctnYmDr5pNlyT2bRjXh0JMhjY6hW+ALEwIH" crossorigin="anonymous">
+  <link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css" rel="stylesheet">
+  <link rel="stylesheet" href="./assets/css/tokens.css">
+  <link rel="stylesheet" href="./assets/css/base.css">
+  <link rel="stylesheet" href="./assets/css/layout.css">
+  <link rel="stylesheet" href="./assets/css/components.css">
+  <link rel="stylesheet" href="./assets/css/responsive.css">
+  <link rel="stylesheet" href="./assets/css/construction.css">
+  <link rel="stylesheet" href="./assets/css/remote-control.css">
+  <link rel="stylesheet" href="./assets/css/monitoring.css">
+  <link rel="stylesheet" href="./assets/css/auth.css">
+</head>
+
+<body>
+  <a class="skip-link" href="#main-content">Saltar al contenido</a>
+
+  <div class="app-shell">
+    <header class="app-header">
+      <div class="container-fluid app-container">
+        <div class="header-main">
+          <div class="brand-lockup">
+            <div class="brand-mark" aria-hidden="true">
+              <i class="bi bi-controller"></i>
+            </div>
+
+            <div>
+              <p class="eyebrow mb-1">YOLO · INTERNET OF THINGS</p>
+              <h1 class="brand-title">Control <span>IoT</span></h1>
+            </div>
+          </div>
+
+          <div class="header-vehicle">
+            <span class="header-vehicle-label">
+              CARRITO SELECCIONADO
+            </span>
+
+            <strong id="vehicle-name">
+              Conectando con el vehículo…
+            </strong>
+
+            <span id="vehicle-meta" class="muted-text"></span>
+          </div>
+
+          <form id="vehicle-form" class="vehicle-form">
+            <label for="vehicle-id">Vehículo asignado</label>
+
+            <div class="vehicle-fields">
+              <select
+                id="vehicle-id"
+                class="app-input"
+                aria-describedby="vehicle-feedback"
+                required
+                disabled
+              >
+                <option value="">Cargando vehículos asignados…</option>
+              </select>
+
+              <button
+                id="vehicle-submit"
+                class="btn btn-accent"
+                type="submit"
+                disabled
+              >
+                Conectar
+              </button>
+            </div>
+
+            <p id="vehicle-feedback" role="status"></p>
+          </form>
+        </div>
+      </div>
+    </header>
+
+    <main
+      id="main-content"
+      class="container-fluid app-container main-content"
+    >
+      <div
+        id="global-alert"
+        class="global-alert"
+        role="status"
+        aria-live="polite"
+        hidden
+      ></div>
+
+      <nav
+        class="view-tabs"
+        role="tablist"
+        aria-label="Vistas del vehículo"
+      >
+        <button
+          id="tab-control"
+          role="tab"
+          aria-selected="true"
+          aria-controls="view-control"
+          type="button"
+        >
+          <i class="bi bi-controller" aria-hidden="true"></i>
+          Control
+        </button>
+
+        <button
+          id="tab-monitor"
+          role="tab"
+          aria-selected="false"
+          aria-controls="view-monitor"
+          tabindex="-1"
+          type="button"
+        >
+          <i class="bi bi-activity" aria-hidden="true"></i>
+          Monitoreo
+        </button>
+      </nav>
+
+      <section
+        id="view-control"
+        role="tabpanel"
+        aria-labelledby="tab-control"
+      >
+        <div class="section-heading">
+          <div>
+            <p class="eyebrow">PANEL DE OPERACIÓN</p>
+            <h2>Control del vehículo</h2>
+          </div>
+
+          <div
+            class="vehicle-state-chip"
+            id="vehicle-state-chip"
+            data-state="unknown"
+          >
+            <span class="status-light"></span>
+            <span id="vehicle-state-text">
+              Estado físico sin verificar
+            </span>
+          </div>
+        </div>
+
+        <div class="control-grid">
+          <section
+            class="panel-card joystick-card"
+            aria-labelledby="joystick-title"
+          >
+            <div class="panel-heading">
+              <div>
+                <p class="eyebrow">MOVIMIENTO DIRECCIONAL</p>
+                <h3 id="joystick-title">Joystick</h3>
+              </div>
+            </div>
+
+            <p class="panel-description">
+              Arrastra o usa las flechas. Al soltar, se solicita DETENER.
+            </p>
+
+            <div class="joystick-stage">
+              <div class="joystick-direction direction-up">
+                <i class="bi bi-chevron-up"></i>
+                <span>AVANZAR</span>
+              </div>
+
+              <div class="joystick-direction direction-right">
+                <i class="bi bi-chevron-right"></i>
+                <span>DERECHA</span>
+              </div>
+
+              <div class="joystick-direction direction-down">
+                <i class="bi bi-chevron-down"></i>
+                <span>RETROCEDER</span>
+              </div>
+
+              <div class="joystick-direction direction-left">
+                <i class="bi bi-chevron-left"></i>
+                <span>IZQUIERDA</span>
+              </div>
+
+              <div
+                id="joystick"
+                class="joystick"
+                role="group"
+                aria-label="Joystick direccional. Usa las flechas del teclado o WASD. Suelta para solicitar detener."
+                tabindex="0"
+                aria-disabled="true"
+              >
+                <div class="joystick-track" aria-hidden="true"></div>
+
+                <div
+                  id="joystick-knob"
+                  class="joystick-knob"
+                  aria-hidden="true"
+                >
+                  <span><i class="bi bi-arrows-move"></i></span>
+                </div>
+                <div class="joystick-center" aria-hidden="true"></div>
+              </div>
+            </div>
+
+              <span id="joystick-availability" class="muted-text">
+                Esperando catálogo
+              </span>
+            </div>
+
+            <div class="stop-zone">
+  <button
+    id="stop-button"
+    class="btn stop-button"
+    type="button"
+    aria-describedby="stop-help"
+    disabled
+  >
+    <i class="bi bi-stop-circle-fill" aria-hidden="true"></i>
+    <span>Detener todo</span>
+  </button>
+
+  <p id="stop-help" class="stop-help visually-hidden">
+    Se habilitará cuando la API confirme un comando DETENER activo.
+  </p>
+</div>
+            <div
+              id="direction-availability"
+              class="direction-availability"
+              aria-label="Comandos direccionales disponibles"
+            ></div>
+          </section>
+
+          <section
+            class="panel-card operations-card"
+            aria-labelledby="operations-title"
+          >
+            <div class="panel-heading">
+              <div>
+                <p class="eyebrow">PALA Y FUNCIONES AUXILIARES</p>
+                <h3 id="operations-title">Controles secundarios</h3>
+              </div>
+            </div>
+
+            <p class="panel-description">
+              Controla la pala y las funciones disponibles del vehículo.
+            </p>
+
+            <div
+              id="command-buttons"
+              class="command-grid"
+              aria-live="polite"
+            >
+              <div class="empty-state">
+                <i class="bi bi-arrow-repeat"></i>
+                <span>Cargando catálogo de comandos…</span>
+              </div>
+            </div>
+          </section>
+
+          <section
+            class="panel-card demo-card"
+            aria-labelledby="demo-title"
+          >
+            <div class="panel-heading">
+              <div>
+                <p class="eyebrow">SECUENCIAS DEL SERVIDOR</p>
+                <h3 id="demo-title">Ejecución de DEMO</h3>
+              </div>
+            </div>
+
+            <p class="panel-description">
+              Selecciona una DEMO existente para ejecutar su secuencia.
+              El estado de una DEMO iniciada antes de abrir esta página
+              no está disponible.
+            </p>
+
+            <div class="demo-controls">
+              <label for="demo-select" class="form-label">
+                DEMO disponible
+              </label>
+
+              <select
+                id="demo-select"
+                class="form-select app-input"
+                disabled
+              >
+                <option value="">Cargando DEMO…</option>
+              </select>
+
+              <div class="demo-actions">
+                <button
+                  id="demo-start" class="btn btn-accent" type="button" disabled>
+                  <i class="bi bi-play-fill"></i>
+                  Iniciar DEMO
+                </button>
+                <button id="demo-cancel" class="btn btn-danger-soft" type="button" disabled >
+                  <i class="bi bi-stop-fill"></i>
+                  Cancelar DEMO activa
+                </button>
+              </div>
+            </div>
+
+            <div class="demo-status-box" aria-live="polite">
+              <div class="demo-status-top">
+                <span
+                  id="demo-status-label"
+                  class="demo-status-label"
+                  data-state="idle"
+                >
+                  Sin DEMO en ejecución
+                </span>
+
+                <span id="demo-progress-text" class="muted-text">
+                  —
+                </span>
+              </div>
+
+              <div class="progress demo-progress" role="progressbar" aria-label="Avance de DEMO" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0">
+                <div id="demo-progress-bar" class="progress-bar"style="width: 0%"></div>
+              </div>
+
+              <p id="demo-current-step" class="demo-current-step mb-0">
+                Los eventos de ejecución aparecerán aquí cuando
+                el WebSocket esté conectado.
+              </p>
+            </div>
+          </section>
+
+          <section
+            class="panel-card action-card"
+            aria-labelledby="action-title"
+          >
+            <div class="panel-heading">
+              <div>
+                <p class="eyebrow">RESPUESTA DEL SISTEMA</p>
+                <h3 id="action-title">Mensajes de acción</h3>
+              </div>
+            </div>
+
+            <div
+              class="action-message"
+              id="action-message"
+              data-tone="neutral"
+              role="status"
+              aria-live="polite"
+            >
+              <span class="action-message-icon">
+                <i class="bi bi-info-circle"></i>
+              </span>
+
+              <div>
+                <strong id="action-message-title">
+                  Sistema preparado
+                </strong>
+
+                <p id="action-message-text">
+                  Los controles se habilitan al verificar la conexión
+                  y cargar el catálogo del carrito.
+                </p>
+
+                <small id="action-message-time">
+                  Esperando actividad
+                </small>
+              </div>
+            </div>
+
+            <div class="action-footnote">
+              <i class="bi bi-info-circle"></i>
+              <span>
+                El registro de un comando no confirma su ejecución
+                física en el vehículo.
+              </span>
+            </div>
+          </section>
+        </div>
+      </section>
+
+      <section
+        id="view-monitor"
+        role="tabpanel"
+        aria-labelledby="tab-monitor"
+        hidden
+      >
+        <div class="section-heading">
+          <div>
+            <p class="eyebrow">ACTIVIDAD DEL VEHÍCULO</p>
+            <h2>Monitoreo en tiempo real</h2>
+          </div>
+
+          <button
+            id="monitor-refresh"
+            class="btn btn-accent"
+            type="button"
+          >
+            <i class="bi bi-arrow-clockwise" aria-hidden="true"></i>
+            Actualizar
+          </button>
+        </div>
+        <section class="connectivity-panel" aria-label="Estado de conectividad">
+  <div class="connectivity-item" id="ws-connectivity" data-state="checking">
+    <span class="status-light" aria-hidden="true"></span>
+    <span class="connectivity-copy">
+      <strong>WebSocket WSS</strong>
+      <small id="ws-status-text">Conectando…</small>
+    </span>
+    <i class="bi bi-broadcast connectivity-icon" aria-hidden="true"></i>
+  </div>
+
+  <div class="connectivity-item" id="api-connectivity" data-state="checking">
+    <span class="status-light" aria-hidden="true"></span>
+    <span class="connectivity-copy">
+      <strong>Servidor AWS · API</strong>
+      <small id="api-status-text">Comprobando…</small>
+    </span>
+    <i class="bi bi-cloud-check connectivity-icon" aria-hidden="true"></i>
+  </div>
+
+  <div class="connectivity-item" id="rds-connectivity" data-state="unknown">
+    <span class="status-light" aria-hidden="true"></span>
+    <span class="connectivity-copy">
+      <strong>Amazon RDS</strong>
+      <small id="rds-status-text">Sin verificar</small>
+    </span>
+    <i class="bi bi-database-check connectivity-icon" aria-hidden="true"></i>
+  </div>
+</section>
+<p class="connectivity-note mb-0">
+  Para verificar la conexión del microcontrolador, consulta el estado del vehículo.
+  El indicador WebSocket muestra la conexión del navegador.
+</p>
+        <p
+          id="monitor-feedback"
+          class="monitor-feedback"
+          role="status"
+        >
+          Esperando datos del vehículo…
+        </p>
+
+        <div class="monitor-layout">
+          <article class="panel-card latest-card">
+            <p class="eyebrow">ÚLTIMO COMANDO REGISTRADO</p>
+
+            <div class="latest-symbol" id="monitor-symbol"aria-hidden="true" > —</div>
+            <h3 id="monitor-command">Sin movimientos</h3>
+            <p id="monitor-date">Fecha: —</p>
+            <p id="monitor-time">Hora: —</p>
+
+            <div class="monitor-note">
+              Registro del servidor.
+              La ejecución física no está confirmada.
+            </div>
+          </article>
+
+          <article class="panel-card history-card">
+            <div class="panel-heading">
+              <div>
+                <p class="eyebrow">HISTORIAL RECIENTE</p>
+                <h3>Últimos 10 movimientos</h3>
+              </div>
+
+              <span class="history-count" id="monitor-count">
+                0 / 10
+              </span>
+            </div>
+
+            <p class="panel-description">
+              Del más reciente al más antiguo.
+              El historial incluye movimientos individuales.
+            </p>
+
+            <div
+              class="history-scroll"
+              tabindex="0"
+              role="region"
+              aria-label="Tabla de movimientos"
+            >
+              <table class="history-table">
+                <thead>
+                  <tr>
+                    <th scope="col">#</th>
+                    <th scope="col">Movimiento</th>
+                    <th scope="col">Fecha</th>
+                    <th scope="col">Hora</th>
+                  </tr>
+                </thead>
+
+                <tbody id="monitor-history">
+                  <tr>
+                    <td colspan="4">Sin registros disponibles.</td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+
+            <p class="monitor-note">
+              Las fechas sin zona horaria se muestran tal como
+              las entrega el servidor.
+            </p>
+          </article>
+        </div>
+      </section>
+    </main>
+
+    <footer class="app-footer">
+      <div class="container-fluid app-container footer-content">
+        <span class="footer-brand">
+          <i class="bi bi-cpu"></i>
+          CONTROL IoT
+        </span>
+
+        <span class="footer-credit">
+          Desarrollado por
+          <strong>Yolotzin Dolores Granados Mendoza</strong>
+          · 2026
+        </span>
+
+        <span class="footer-note">
+          Interfaz de control · Proyecto IoT
+        </span>
+      </div>
+    </footer>
+  </div>
+
+<script type="module" src="./assets/js/auth-bootstrap.js"></script></body>
+</html>
