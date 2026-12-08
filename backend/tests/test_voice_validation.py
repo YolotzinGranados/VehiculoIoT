@@ -7,6 +7,7 @@ from app.routers.voice_assistant import _es_orden_unica_afirmativa
     "avanza",
     "por favor avanza",
     "gira a la izquierda",
+    "gira para la izquierda",
     "sube la pala",
     "retrocede",
 ])
@@ -15,6 +16,7 @@ def test_acepta_una_sola_orden_afirmativa(transcript):
 
 @pytest.mark.parametrize("transcript", [
     "no avances",
+    "para avanzar",
     "avanza y gira",
     "avanza, gira",
     "avanza. retrocede",
