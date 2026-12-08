@@ -39,6 +39,12 @@ AUDIO_MIMES = {
 NEGATION_RE = re.compile(r"\b(no|nunca|jamás|jamas|sin)\b", re.I)
 MULTI_RE = re.compile(r"\b(y|e|o|u|pero|aunque|mientras|si|cuando|luego|después|despues|primero|posteriormente|también|además)\b", re.I)
 
+PUNCTUATED_MULTI_RE = re.compile(
+    r"[,;.!?]\s*(?=(avanza|avanzar|retrocede|retroceder|gira|girar|"
+    r"mueve|mover|sube|subir|baja|bajar|levanta|levantar|"
+    r"deten|detener|para|parar|enciende|encender|apaga|apagar)\b", re.I,
+)
+
 TOGGLE_COMMANDS = {
     "ENCENDIDO", "ENCENDER_CONTROL", "APAGAR_CONTROL", "ENCENDER", "APAGAR", "APAGADO", "POWER",
     "MUTE", "MUTEAR_SONIDO", "MUTEAR", "DESMUTEAR",
@@ -252,6 +258,7 @@ async def interpretar_voz(
         or not isinstance(command_name, str)
         or NEGATION_RE.search(transcript)
         or MULTI_RE.search(transcript)
+        or PUNCTUATED_MULTI_RE.search(transcript)
     ):
         return VoiceInterpretOut(
             valido=False, transcripcion=transcript,
