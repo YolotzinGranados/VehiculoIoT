@@ -147,6 +147,8 @@ No se ha desplegado esta rama en EC2. Para hacerlo después de revisar y aprobar
 
 ## Condiciones y límites de seguridad
 
+- **Acceso invitado anónimo:** la sesión temporal no identifica a la persona; cualquier persona que pueda abrir el frontend publicado puede solicitar el control cuando el vehículo esté habilitado y la placa esté libre. No es autenticación de identidad. Si el uso no debe ser público, antes de publicar se necesita añadir un código de acceso validado por el servidor. Para una exhibición pública, mantén supervisión presencial y el vehículo físicamente asegurado cuando no se esté usando.
+
 - El endpoint público solo emite una capacidad para el vehículo configurado, y además exige que `can_access_guest_vehicle` lo reconozca como vehículo activo de exhibición y sin asignación activa. Si el vehículo 1 está asignado o no está marcado para exhibición, la sesión será rechazada. Esta rama no modifica esa política ni RDS.
 - El firmware subido tiene `PRUEBA_LOCAL_SERIE=true`; antes de uso normal debe cambiarse a `false` y volver a cargarse. Esta rama no modifica el firmware.
 - El firmware usa una huella TLS fija; la rotación del certificado requiere actualizarla o migrar a validación por CA.
