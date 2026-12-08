@@ -215,6 +215,17 @@ class WebSocketManager:
         """True solo si la única placa confirmó exactamente este vehículo."""
         return self._dispositivo_listo and self._vehiculo_activo == int(id_vehiculo)
 
+    async def enviar_prioritario_a_dispositivo(self, id_vehiculo: int, mensaje: dict) -> bool:
+        """Envía DETENER directamente a la placa antes de persistir el historial."""
+        if (self._dispositivo is None or not self._dispositivo_listo
+                or self._vehiculo_activo != int(id_vehiculo)):
+            return False
+        dispositivo = self._dispositivo
+        ok = await self._enviar_seguro(dispositivo, mensaje)
+        if not ok:
+            await self.desconectar_dispositivo(dispositivo)
+        return ok
+
     async def enviar_a_vehiculo(self, id_vehiculo: int, mensaje: dict) -> int:
         """Notifica navegadores del vehículo y la única placa si está vinculada a él."""
         notificados = await self.notificar_clientes_web(id_vehiculo, mensaje)
