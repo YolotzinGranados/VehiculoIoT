@@ -62,7 +62,7 @@ def _es_orden_unica_afirmativa(transcript: str) -> bool:
     actions = ACTION_VERB_RE.findall(text)
     # "para" también es preposición en "gira para la izquierda"; solo cuenta
     # como orden DETENER si aparece al inicio y no acompaña otra acción.
-    if re.match(r"^para\\b", text, re.I) and actions:
+    if re.match(r"^para\b", text, re.I) and actions:
         return False
     return len(actions) <= 1
 
