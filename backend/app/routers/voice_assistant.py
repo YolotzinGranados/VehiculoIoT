@@ -44,6 +44,22 @@ PUNCTUATED_MULTI_RE = re.compile(
     r"mueve|mover|sube|subir|baja|bajar|levanta|levantar|"
     r"deten|detener|para|parar|enciende|encender|apaga|apagar)\b)", re.I,
 )
+ACTION_VERB_RE = re.compile(
+    r"\b(avanza|avanzar|retrocede|retroceder|gira|girar|mueve|mover|"
+    r"sube|subir|baja|bajar|levanta|levantar|deten|detener|para|parar|"
+    r"enciende|encender|prende|prender|apaga|apagar|activa|activar|"
+    r"desactiva|desactivar|mutea|mutear|desmutea|desmutear|silencia|"
+    r"silenciar|aumenta|aumentar|disminuye|disminuir)\b", re.I,
+)
+
+def _es_orden_unica_afirmativa(transcript: str) -> bool:
+    """Rechaza negaciones, conectores y dos verbos de acción aunque no haya conector."""
+    text = (transcript or "").strip()
+    if not text or NEGATION_RE.search(text) or MULTI_RE.search(text):
+        return False
+    if PUNCTUATED_MULTI_RE.search(text):
+        return False
+    return len(ACTION_VERB_RE.findall(text)) <= 1
 
 TOGGLE_COMMANDS = {
     "ENCENDIDO", "ENCENDER_CONTROL", "APAGAR_CONTROL", "ENCENDER", "APAGAR", "APAGADO", "POWER",
@@ -253,13 +269,7 @@ async def interpretar_voz(
 
     transcript = str(proposal.get("transcripcion") or "").strip()
     command_name = proposal.get("comando")
-    if (
-        not transcript
-        or not isinstance(command_name, str)
-        or NEGATION_RE.search(transcript)
-        or MULTI_RE.search(transcript)
-        or PUNCTUATED_MULTI_RE.search(transcript)
-    ):
+    if not isinstance(command_name, str) or not _es_orden_unica_afirmativa(transcript):
         return VoiceInterpretOut(
             valido=False, transcripcion=transcript,
             mensaje="No se identificó una única orden afirmativa. Inténtalo de nuevo.",
