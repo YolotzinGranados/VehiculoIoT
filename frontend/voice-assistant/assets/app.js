@@ -7,6 +7,8 @@ let proposal = null, ready = false, busy = false, discardRecording = false, inte
 let audioContext = null, waveFrame = 0;
 let voiceSession = false, requestingMic = false, recordingSessionToken = null;
 let proposalExecutable = false;
+let pendingTest = null;
+let deviceEpoch = 0;
 function logActivity(kind, message) {
   const item = document.createElement("li");
   item.textContent = new Date().toLocaleTimeString("es-MX") + " · " + kind + " · " + message;
@@ -130,10 +132,18 @@ function voiceAvailable() {
   return voiceSession && !!token && socket?.readyState === WebSocket.OPEN;
 }
 function refreshVoiceControls() {
-  $("recordButton").disabled = !voiceAvailable() || interpreting || requestingMic;
-  $("confirmButton").disabled = !voiceAvailable() || !ready || busy || !proposal || !proposalExecutable;
+  $("recordButton").disabled = !voiceAvailable() || interpreting || requestingMic || !!pendingTest;
+  $("confirmButton").hidden = !(proposalExecutable && ready);
+  $("confirmButton").disabled = !voiceAvailable() || busy || !!pendingTest || !proposal || !proposalExecutable || !ready;
+  $("confirmButton").textContent = "Confirmar y ejecutar";
+  $("rejectButton").textContent = proposalExecutable && ready ? "Descartar" : "Cerrar propuesta";
 }
 function revokeVoiceSession() {
+  if (pendingTest) {
+    clearTimeout(pendingTest.timer);
+    pendingTest = null;
+    $("recordStatus").textContent = "Sesión perdida; prueba WSS sin confirmar. No se reenviará.";
+  }
   voiceSession = false;
   proposal = null;
   proposalExecutable = false;
@@ -148,7 +158,7 @@ function controlsEnabled(value) {
   ready = value;
   document.querySelectorAll("#commandGrid button").forEach(b => b.disabled = !value || busy);
   $("stopButton").disabled = !value || !stopCommand;
-  if (!value) proposalExecutable = false;
+  if (!value) { proposalExecutable = false; deviceEpoch++; }
   refreshVoiceControls();
 }
 async function startSession() {
@@ -187,6 +197,18 @@ async function startSession() {
       let message; try { message = JSON.parse(event.data); } catch { return; }
       if (message.id_vehiculo != null && message.id_vehiculo !== VEHICLE_ID) return;
       logActivity("WSS", String(message.tipo || "Evento recibido"));
+      if (message.tipo === "movimiento_prueba" || message.tipo === "error_prueba_voz") {
+        logActivity("WSS", JSON.stringify(message));
+        if (pendingTest && message.request_id === pendingTest.id) {
+          clearTimeout(pendingTest.timer);
+          pendingTest = null;
+          $("recordStatus").textContent = message.tipo === "movimiento_prueba" && message.simulacion === true
+            ? "Evento automático WSS recibido. Sin movimiento físico ni escritura en RDS." + (proposalExecutable && ready ? " La ejecución física requiere confirmación." : "")
+            : "Prueba WSS rechazada.";
+          refreshVoiceControls();
+        }
+        return;
+      }
       if (message.tipo === "dispositivo_listo" && message.id_vehiculo === VEHICLE_ID) {
         status("Excavadora lista", "Control autorizado y conexión con la placa confirmada.", true);
         controlsEnabled(true);
@@ -282,7 +304,7 @@ $("stopButton").addEventListener("click", () => {
 });
 $("recordButton").addEventListener("click", async () => {
   if (mediaRecorder?.state === "recording") { mediaRecorder.stop(); return; }
-  if (interpreting || requestingMic || !voiceAvailable()) return;
+  if (interpreting || requestingMic || pendingTest || !voiceAvailable()) return;
   requestingMic = true;
   const captureToken = token;
   refreshVoiceControls();
@@ -341,6 +363,7 @@ async function submitAudio() {
   showProposal(false);
   const recordingToken = recordingSessionToken;
   const physicallyReadyAtSubmission = ready;
+  const epochAtSubmission = deviceEpoch;
   refreshVoiceControls();
   $("recordStatus").textContent = "Interpretando audio…";
   $("heardText").textContent = "Interpretando…";
@@ -367,7 +390,7 @@ async function submitAudio() {
       throw new Error((result.mensaje || "No se reconoció una orden válida.") + heard);
     }
     proposal = result;
-    proposalExecutable = physicallyReadyAtSubmission && ready;
+    proposalExecutable = physicallyReadyAtSubmission && ready && deviceEpoch === epochAtSubmission;
     $("transcript").textContent = result.transcripcion;
     $("proposalCommand").textContent = result.comando;
     $("proposalCode").textContent = result.codigo ?? "No disponible";
@@ -375,7 +398,9 @@ async function submitAudio() {
     const isToggle = ["LUCES", "MUTE", "VELOCIDAD", "ENCENDIDO"].includes(String(result.comando).trim().toUpperCase());
     $("toggleWarning").hidden = !isToggle;
     showProposal(true);
-    $("recordStatus").textContent = proposalExecutable ? (isToggle ? "Confirma únicamente si deseas alternar el estado." : "Propuesta pendiente de confirmación.") : "Propuesta de prueba: ejecución bloqueada. Graba de nuevo con la placa conectada para mover.";
+    // Cada interpretación válida emite exactamente una prueba; nunca llama a sendCommand.
+    // La propuesta física sigue separada y solo se habilita con placa y confirmación.
+    sendAutomaticPreview(result, recordingToken);
     refreshVoiceControls();
   } catch (e) {
     $("recordStatus").textContent = e.message;
@@ -396,8 +421,36 @@ $("cancelRecordButton").addEventListener("click", () => {
     mediaRecorder.stop();
   }
 });
+function sendAutomaticPreview(result, expectedToken) {
+  if (result?.valido !== true || !expectedToken || expectedToken !== token || !voiceAvailable() || pendingTest || document.hidden) {
+    $("recordStatus").textContent = "Prueba automática no enviada: sesión no disponible.";
+    return;
+  }
+  const command = commands.find(c => c.id_comando === result.id_comando && c.nombre === result.comando && c.codigo === result.codigo && c.activo);
+  if (!command) {
+    proposalExecutable = false;
+    $("recordStatus").textContent = "Catálogo no coincide con la propuesta; vuelve a conectar.";
+    return;
+  }
+  try {
+    const id = crypto.randomUUID();
+    const message = {tipo:"confirmar_prueba_voz", id_comando:command.id_comando, request_id:id};
+    pendingTest = {id, timer:setTimeout(() => {
+      pendingTest = null;
+      $("recordStatus").textContent = "Sin respuesta WSS; no se reenviará la prueba.";
+      refreshVoiceControls();
+    }, 8000)};
+    socket.send(JSON.stringify(message));
+    logActivity("WSS automático enviado", JSON.stringify(message));
+    $("recordStatus").textContent = "Prueba automática WSS enviada; esperando respuesta.";
+  } catch {
+    if (pendingTest) clearTimeout(pendingTest.timer);
+    pendingTest = null;
+    $("recordStatus").textContent = "No se pudo enviar la prueba WSS.";
+  }
+}
 $("confirmButton").addEventListener("click", async () => {
-  if (!proposal || !ready || !voiceAvailable() || !proposalExecutable || busy) return;
+  if (!proposal || !voiceAvailable() || !proposalExecutable || !ready || busy || pendingTest || document.hidden) return;
   const command = commands.find(c => c.id_comando === proposal.id_comando);
   if (!command) return status("Comando vencido", "Actualiza la sesión y el catálogo.");
   showProposal(false);
@@ -406,7 +459,15 @@ $("confirmButton").addEventListener("click", async () => {
   refreshVoiceControls();
   await sendCommand(command);
 });
-$("rejectButton").addEventListener("click", () => { proposal = null; proposalExecutable = false; showProposal(false); refreshVoiceControls(); $("recordStatus").textContent = "Propuesta descartada."; });
+$("rejectButton").addEventListener("click", () => { proposal = null; proposalExecutable = false; showProposal(false); refreshVoiceControls(); $("recordStatus").textContent = "Propuesta cerrada. No se ejecutó una orden física desde esta acción."; });
+document.addEventListener("visibilitychange", () => {
+  if (document.hidden) {
+    proposalExecutable = false;
+    deviceEpoch++;
+    if (mediaRecorder?.state === "recording") { discardRecording = true; mediaRecorder.stop(); }
+    refreshVoiceControls();
+  }
+});
 window.addEventListener("pagehide", () => {
   revokeVoiceSession();
   stopWave();
