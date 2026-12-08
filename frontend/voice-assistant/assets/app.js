@@ -184,7 +184,7 @@ async function api(path, options = {}) {
   if (!response.ok) {
     const message = data?.error?.mensaje || data?.detail || `HTTP ${response.status}`;
     const code = data?.error?.codigo;
-    throw new Error(path === "/voice/interpret" && typeof code === "string" && (code.startsWith("GEMINI_") || code.startsWith("GROQ_")) ? `${message} [${code}]` : message);
+    throw new Error(path === "/voice/interpret" && typeof code === "string" && code.startsWith("GROQ_") ? `${message} [${code}]` : message);
   }
   return data;
 }
@@ -431,7 +431,7 @@ async function submitAudio() {
     const extension = mime.includes("mp4") ? "m4a" : mime.includes("ogg") ? "ogg" : "webm";
     const form = new FormData();
     form.append("audio", blob, `orden.${extension}`);
-    form.append("provider", $("provider").value);
+    form.append("provider", "groq");
     form.append("duration_ms", String(Math.max(1,duration)));
     const result = await api("/voice/interpret", {method:"POST", body:form});
     if (!recordingToken || recordingToken !== token || !voiceAvailable()) {

@@ -37,7 +37,7 @@ backend/.env.example
 - Catálogo dinámico desde RDS: no se fijan IDs de comandos en el frontend.
 - Solo se exponen comandos activos cuyo nombre esté reconocido por el firmware.
 - Botones manuales envían comandos al backend por REST.
-- Gemini o Groq interpretan el audio y devuelven una propuesta. La voz nunca mueve el vehículo sin confirmación del usuario.
+- Groq transcribe el audio y Python interpreta la orden y devuelven una propuesta. La voz nunca mueve el vehículo sin confirmación del usuario.
 - La voz permite proponer LUCES, MUTE, VELOCIDAD y ENCENDIDO como alternancias con estado desconocido, mediante vocabulario explícito y advertencia antes de confirmar. No promete encender/apagar ni aumentar/disminuir. Los movimientos físicos de dirección y pala también requieren confirmación.
 - DETENER tiene un botón dedicado y se envía directamente por REST, sin pasar por la IA. La compuerta del servidor lo coloca por delante de movimientos pendientes; la orden en curso termina primero.
 - Grabación desde micrófono: máximo 8 segundos y 2 MB en la interfaz.
@@ -77,16 +77,12 @@ Usa `backend/.env.example` como plantilla y agrega estas variables al `.env` pri
 ```env
 GUEST_CONTROL_TTL_SECONDS=600
 GUEST_CONTROL_VEHICLE_ID=1
-GEMINI_API_KEY=
 GROQ_API_KEY=
-VOICE_DEFAULT_PROVIDER=gemini
-VOICE_GEMINI_MODEL=gemini-3.8-flash
 VOICE_GROQ_STT_MODEL=whisper-large-v3-turbo
-VOICE_GROQ_CHAT_MODEL=openai/gpt-oss-120b
 VOICE_MAX_AUDIO_BYTES=2000000
 ```
 
-Las claves de Gemini y Groq permanecen en el servidor. No deben incluirse en JavaScript, GitHub Pages, el repositorio ni en archivos descargables. Ambos proveedores aplican cuotas y precios según la cuenta; no se promete uso gratuito o ilimitado.
+La clave de Groq permanece en el servidor. No deben incluirse en JavaScript, GitHub Pages, el repositorio ni en archivos descargables. Groq aplica cuotas y precios según la cuenta; no se promete uso gratuito o ilimitado.
 
 ## Ejecución local
 
@@ -170,8 +166,12 @@ El frontend independiente utiliza una copia de los tokens de CONTROL (azul profu
 
 ## Reconocimiento de los 13 comandos del vehículo 1
 
-Ambos proveedores deben coincidir con una frase completa del vocabulario autorizado y el catálogo activo. Groq usa Whisper con contexto técnico, verbose_json y umbrales iniciales de calidad (no_speech_prob >= 0.6 o avg_logprob < -1.0); estos no son una garantía de detección de silencio y requieren calibración real. Repeticiones idénticas separadas por puntuación se resuelven como una propuesta; palabras adicionales o acciones distintas se rechazan. No se almacenan audios. Groq utiliza timeout de 30 s y sin reintentos automáticos. Los errores de proveedor se muestran sin credenciales. La prueba de voz sin placa no habilita ejecución física.
+Las transcripciones deben coincidir con una frase completa del vocabulario autorizado y el catálogo activo. Groq usa Whisper con contexto técnico, verbose_json y umbrales iniciales de calidad (no_speech_prob >= 0.6 o avg_logprob < -1.0); estos no son una garantía de detección de silencio y requieren calibración real. Repeticiones idénticas separadas por puntuación se resuelven como una propuesta; palabras adicionales o acciones distintas se rechazan. No se almacenan audios. Groq utiliza timeout de 30 s y sin reintentos automáticos. Los errores de proveedor se muestran sin credenciales. La prueba de voz sin placa no habilita ejecución física.
 
 ## Envío automático de prueba por WSS
 
 Usa el mismo WSS de invitado. Tras recibir una interpretación válida y verificar la sesión y catálogo, el navegador envía automáticamente `{"tipo":"confirmar_prueba_voz","id_comando":1,"request_id":"identificador-unico"}`. El servidor valida sesión, vehículo y catálogo activo y responde únicamente al mismo socket con `movimiento_prueba`, `simulacion:true`, `confirmacion_fisica:false`, `estado_persistido:false`, ID, código y correlación. Nunca llama al servicio de movimientos ni envía a la placa, incluso si se conecta posteriormente. No hay reenvío automático. El mensaje es una prueba explícita de catálogo, no una autorización de movimiento ni comprobación de ejecución física. El evento automático es siempre simulado, aun con placa conectada. La confirmación física conserva REST y el botón solo aparece para propuestas físicas vigentes. No se reenvía al reconectar ni se emite una prueba si la pestaña está oculta al procesar el resultado. Postman puede usar una sesión propia con el subprotocolo `guest-control, TOKEN`; no admite observación simultánea con el mismo token. La consola del navegador muestra JSON enviado y recibido.
+
+## Proveedor único del asistente
+
+Groq es el único proveedor de voz. El campo multipart `provider` permanece por compatibilidad y acepta `groq` (predeterminado); otros valores se rechazan. El reconocimiento usa `VOICE_GROQ_STT_MODEL` y el intérprete determinista de Python; no hay segunda llamada LLM. Las variables antiguas de Gemini, `VOICE_DEFAULT_PROVIDER` y `VOICE_GROQ_CHAT_MODEL` ya no se utilizan y pueden retirarse del `.env` privado sin compartir sus valores. No se altera el catálogo ni el control físico. La activación por palabra Yolm es una etapa posterior.

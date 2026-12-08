@@ -47,50 +47,6 @@ from types import SimpleNamespace
 from app.services import voice_interpreter as voice
 
 
-@pytest.mark.parametrize("status, expected", [
-    (400, "GEMINI_SOLICITUD"), (401, "GEMINI_CREDENCIALES"),
-    (403, "GEMINI_PERMISOS"), (404, "GEMINI_MODELO"),
-    (429, "GEMINI_CUOTA"), (500, "GEMINI_SERVICIO"), (503, "GEMINI_SERVICIO"),
-])
-def test_gemini_provider_errors_are_safe(monkeypatch, caplog, status, expected):
-    class ProviderError(Exception):
-        code = status
-
-    def fail(*args):
-        raise ProviderError("SECRET_NEVER_LOG")
-
-    monkeypatch.setattr(voice, "_gemini", fail)
-    settings = SimpleNamespace(gemini_api_key=SimpleNamespace(get_secret_value=lambda: "secret"), voice_gemini_model="test")
-    with pytest.raises(voice.GeminiVoiceError) as error:
-        voice.interpret_audio(b"audio", "audio/webm", "voice.webm", "gemini", [], settings)
-    assert error.value.codigo == expected
-    assert error.value.status_code == 503
-    assert "SECRET_NEVER_LOG" not in str(error.value) + caplog.text
-
-
-def test_gemini_missing_key():
-    with pytest.raises(voice.GeminiVoiceError) as error:
-        voice.interpret_audio(b"audio", "audio/webm", "voice.webm", "gemini", [], SimpleNamespace(gemini_api_key=None))
-    assert error.value.codigo == "GEMINI_CONFIG"
-
-
-def test_gemini_valid_proposal(monkeypatch):
-    proposal = {"transcripcion": "avanza", "comando": "AVANZAR"}
-    monkeypatch.setattr(voice, "_gemini", lambda *args: proposal)
-    settings = SimpleNamespace(gemini_api_key=SimpleNamespace(get_secret_value=lambda: "secret"), voice_gemini_model="test")
-    assert voice.interpret_audio(b"audio", "audio/webm", "voice.webm", "gemini", [], settings) == proposal
-
-
-def test_gemini_invalid_response(monkeypatch):
-    def fail(*args):
-        raise ValueError("invalid JSON")
-    monkeypatch.setattr(voice, "_gemini", fail)
-    settings = SimpleNamespace(gemini_api_key=SimpleNamespace(get_secret_value=lambda: "secret"), voice_gemini_model="test")
-    with pytest.raises(voice.GeminiVoiceError) as error:
-        voice.interpret_audio(b"audio", "audio/webm", "voice.webm", "gemini", [], settings)
-    assert error.value.codigo == "GEMINI_RESPUESTA"
-
-
 @pytest.mark.parametrize("phrase, expected", [
     ("Avanza.", "AVANZAR"),
     ("Por favor, avanza hacia adelante.", "AVANZAR"),
@@ -155,7 +111,7 @@ def test_groq_safe_errors(monkeypatch, caplog, status, expected):
         raise ProviderError("SECRET_NEVER_LOG")
     monkeypatch.setattr(voice, "_groq", fail)
     settings = SimpleNamespace(groq_api_key=SimpleNamespace(get_secret_value=lambda: "secret"),
-                               voice_groq_stt_model="test", voice_groq_chat_model="test")
+                               voice_groq_stt_model="test")
     with pytest.raises(voice.GroqVoiceError) as error:
         voice.interpret_audio(b"audio", "audio/webm", "voice.webm", "groq", [], settings)
     assert error.value.codigo == expected
@@ -166,3 +122,9 @@ def test_groq_missing_key():
     with pytest.raises(voice.GroqVoiceError) as error:
         voice.interpret_audio(b"audio", "audio/webm", "voice.webm", "groq", [], SimpleNamespace(groq_api_key=None))
     assert error.value.codigo == "GROQ_CONFIG"
+
+
+@pytest.mark.parametrize("provider", ["gemini", "unknown"])
+def test_only_groq_provider_allowed(provider):
+    with pytest.raises(ValueError, match="únicamente Groq"):
+        voice.interpret_audio(b"audio", "audio/webm", "voice.webm", provider, [], SimpleNamespace())

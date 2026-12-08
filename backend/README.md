@@ -45,20 +45,20 @@ Los scripts `001_authentication_*` y `002_auth_schema_alignment_*` deben revisar
 
 ## Asistente de voz y control temporal
 
-El router `app.routers.voice_assistant` agrega sesiones efímeras para la aplicación `../frontend/voice-assistant/`. Instala `requirements-dev.txt` para incluir los SDK de Gemini/Groq y `python-multipart`.
+El router `app.routers.voice_assistant` agrega sesiones efímeras para la aplicación `../frontend/voice-assistant/`. Instala `requirements-dev.txt` para incluir el SDK de Groq y `python-multipart`.
 
 Variables adicionales del `.env`:
 
 ```env
 GUEST_CONTROL_TTL_SECONDS=600
 GUEST_CONTROL_VEHICLE_ID=1
-GEMINI_API_KEY=
 GROQ_API_KEY=
-VOICE_DEFAULT_PROVIDER=gemini
-VOICE_GEMINI_MODEL=gemini-3.8-flash
 VOICE_GROQ_STT_MODEL=whisper-large-v3-turbo
-VOICE_GROQ_CHAT_MODEL=llama-3.3-70b-versatile
 VOICE_MAX_AUDIO_BYTES=2000000
 ```
 
 La sesión invitada no crea usuarios ni escribe filas en RDS. Solo se concede si `can_access_guest_vehicle` autoriza el vehículo configurado (activo, exhibición y sin asignación activa). El lease es local al proceso: ejecutar con `--workers 1`; no escalar horizontalmente sin mover el bloqueo a Redis u otro almacén compartido. Revisa `../voice-assistant/README.md` antes de habilitar control físico.
+
+## Proveedor único del asistente
+
+Groq es el único proveedor de voz. El campo multipart `provider` permanece por compatibilidad y acepta `groq` (predeterminado); otros valores se rechazan. El reconocimiento usa `VOICE_GROQ_STT_MODEL` y el intérprete determinista de Python; no hay segunda llamada LLM. Las variables antiguas de Gemini, `VOICE_DEFAULT_PROVIDER` y `VOICE_GROQ_CHAT_MODEL` ya no se utilizan y pueden retirarse del `.env` privado sin compartir sus valores. No se altera el catálogo ni el control físico. La activación por palabra Yolm es una etapa posterior.
