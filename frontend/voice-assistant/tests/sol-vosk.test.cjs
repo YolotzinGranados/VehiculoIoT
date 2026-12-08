@@ -2,7 +2,7 @@ const test=require("node:test"),assert=require("node:assert/strict"),fs=require(
 const source=fs.readFileSync(path.join(__dirname,"../assets/app.js"),"utf8");
 function harness(){
  const nodes=new Map();
- const document={hidden:false,addEventListener(){},getElementById(id){if(!nodes.has(id))nodes.set(id,{children:[],dataset:{},textContent:"",checked:false,getContext(){return null},prepend(){},addEventListener(){}});return nodes.get(id)}};
+ const document={hidden:false,createElement(){return {textContent:""}},addEventListener(){},getElementById(id){if(!nodes.has(id))nodes.set(id,{children:[],dataset:{},textContent:"",checked:false,getContext(){return null},prepend(){},addEventListener(){}});return nodes.get(id)}};
  const ctx=vm.createContext({document,window:{addEventListener(){}},Blob,console});
  vm.runInContext(source,ctx);return s=>vm.runInContext(s,ctx);
 }
