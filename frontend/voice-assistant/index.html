@@ -8,7 +8,7 @@
 <link rel="icon" type="image/svg+xml" href="./assets/favicon.svg">
 <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet" integrity="sha384-QWTKZyjpPEjISv5WaRU9OFeRpok6YctnYmDr5pNlyT2bRjXh0JMhjY6hW+ALEwIH" crossorigin="anonymous">
 <link rel="stylesheet" href="./assets/tokens.css">
-<link rel="stylesheet" href="./assets/styles.css">
+<link rel="stylesheet" href="./assets/styles.css?v=wss-history-1">
 </head>
 <body>
 <a class="skip-link" href="#main">Ir al contenido</a>
@@ -17,7 +17,7 @@
 <div class="brand"><span class="brand-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><rect x="6" y="6" width="12" height="12" rx="3"/><path d="M9 2v4m6-4v4M9 18v4m6-4v4M2 9h4m-4 6h4m12-6h4m-4 6h4"/><rect x="10" y="10" width="4" height="4" rx="1"/></svg></span><div><strong>CONTROL <em>IoT</em></strong><small>ASISTENTE INTELIGENTE</small></div></div>
 <span class="vehicle-label" id="vehicleName">Vehículo 1</span>
 </header>
-<section class="intro"><p class="eyebrow">INTERFAZ DE CONTROL / MODO INVITADO</p><h1>Tu voz, el control<span>.</span></h1><p class="muted">Asistente de excavadora · Control por voz y botones</p></section>
+<section class="intro"><p class="eyebrow">INTERFAZ DE CONTROL / MODO INVITADO</p><h1>Tu voz, el control<span>.</span></h1><p class="muted">Asistente de excavadora · Control por voz y monitoreo</p></section>
 <section class="status-card" aria-label="Conexión">
 <div class="connection-copy" role="status" aria-live="polite"><span id="statusDot" class="dot"></span><div><strong id="statusText">Listo para conectar</strong><small id="detailText">La placa no se reservará hasta que pulses Conectar.</small></div></div>
 <div class="actions session-actions"><button id="connectButton" class="primary">Conectar con excavadora</button><button id="disconnectButton" class="secondary" hidden>Desconectar</button></div>
@@ -38,16 +38,22 @@
 <div id="proposalEmpty" class="proposal-empty"><strong>Propuesta de comando</strong><p class="muted">Esperando una instrucción válida.</p></div>
 <div id="proposal" class="proposal" hidden><p class="eyebrow">PROPUESTA · SIN EJECUTAR</p><p>Escuché: <span id="transcript"></span></p><strong id="proposalCommand" class="command-name"></strong><p>Código: <code id="proposalCode"></code></p><details><summary>Ver JSON de la propuesta</summary><pre id="proposalJson"></pre></details><p id="toggleWarning" hidden role="alert" style="color:var(--warning);border:1px solid var(--warning);border-radius:12px;padding:12px">Esta orden alterna una función. Su estado actual es desconocido. Confirma solo si deseas cambiarlo.</p><div class="actions"><button id="confirmButton" class="primary" hidden disabled>Confirmar y ejecutar</button><button id="rejectButton" class="secondary">Descartar</button></div></div>
 </section>
-<section class="panel manual-panel col" aria-labelledby="manualTitle">
-<div class="section-head"><div><p class="eyebrow industrial">02 / OPERACIÓN</p><h2 id="manualTitle">Control manual</h2></div><span class="catalog-label">Catálogo dinámico</span></div>
-<p class="muted">Los controles disponibles se cargan desde el servidor.</p>
-<div id="commandGrid" class="command-grid"><p class="empty-catalog">Conecta la sesión para consultar los comandos.</p></div>
+<section class="panel monitor-panel col" aria-labelledby="monitorTitle">
+<div class="section-head"><div><p class="eyebrow industrial">02 / MONITORIZACIÓN</p><h2 id="monitorTitle">Monitoreo en tiempo real</h2></div><span class="catalog-label">Vehículo 1</span></div>
+<p class="monitor-connection"><span id="monitorWsState" role="status">WSS desconectado</span></p>
+<section class="latest-movement" aria-labelledby="latestTitle"><p class="eyebrow" id="latestTitle">ÚLTIMO COMANDO RECIBIDO</p>
+<div class="latest-heading"><span id="latestSymbol" class="latest-symbol" aria-hidden="true">—</span><div class="latest-copy"><h3 id="latestCommand" aria-live="polite">Sin movimientos</h3><p id="latestMeta" class="muted">Esperando un evento WSS.</p><p id="latestKind" class="event-kind" hidden></p></div></div>
+<div class="latest-dates"><div><small>Fecha</small><strong id="latestDate">—</strong></div><div><small>Hora</small><strong id="latestTime">—</strong></div></div>
+</section>
+<div class="history-heading"><div><p class="eyebrow industrial">HISTORIAL RECIENTE</p><h3 id="historyTitle">Últimos 10 movimientos</h3></div><span id="historyCount" class="catalog-label" aria-live="polite">0 / 10</span></div>
+<div class="history-scroll" tabindex="0" role="region" aria-labelledby="historyTitle"><table class="history-table"><thead><tr><th scope="col">#</th><th scope="col">Movimiento</th><th scope="col">Cód.</th><th scope="col">Fecha / hora</th></tr></thead><tbody id="movementHistory"><tr><td colspan="4" class="history-empty">Sin eventos de movimiento en esta sesión.</td></tr></tbody></table></div>
+<p class="monitor-note muted">Del más reciente al más antiguo, según recepción WSS. Las pruebas no son movimientos físicos. El historial es local a esta sesión, no se consulta ni escribe RDS. Las horas se muestran en la zona local del navegador.</p>
 <div class="stop-zone"><button id="stopButton" class="stop-button" disabled><span aria-hidden="true">■</span><span>DETENER<small>Orden directa · Sin IA</small></span></button><p class="muted">No sustituye un paro físico de emergencia.</p></div>
 </section>
 </div>
 <details class="panel activity"><summary><strong>Consola de actividad</strong><small>HTTP / WSS / IA</small></summary><ol id="activityLog" aria-live="polite" aria-label="Eventos recientes"></ol></details>
 <footer>CONTROL IoT <span>·</span> Tecnología de control inteligente. <small>Sin Internet, el servidor no puede recibir nuevas órdenes.</small></footer>
 </main>
-<script type="module" src="./assets/app.js?v=wss-auto-2"></script>
+<script type="module" src="./assets/app.js?v=wss-history-1"></script>
 </body>
 </html>
