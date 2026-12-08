@@ -46,7 +46,7 @@ PUNCTUATED_MULTI_RE = re.compile(
 )
 ACTION_VERB_RE = re.compile(
     r"\b(avanza|avanzar|retrocede|retroceder|gira|girar|mueve|mover|"
-    r"sube|subir|baja|bajar|levanta|levantar|deten|detener|para|parar|"
+    r"sube|subir|baja|bajar|levanta|levantar|deten|detener|parar|"
     r"enciende|encender|prende|prender|apaga|apagar|activa|activar|"
     r"desactiva|desactivar|mutea|mutear|desmutea|desmutear|silencia|"
     r"silenciar|aumenta|aumentar|disminuye|disminuir)\b", re.I,
@@ -59,7 +59,13 @@ def _es_orden_unica_afirmativa(transcript: str) -> bool:
         return False
     if PUNCTUATED_MULTI_RE.search(text):
         return False
-    return len(ACTION_VERB_RE.findall(text)) <= 1
+    actions = ACTION_VERB_RE.findall(text)
+    # "para" también es preposición en "gira para la izquierda"; solo cuenta
+    # como orden DETENER si aparece al inicio y no acompaña otra acción.
+    if re.match(r"^para\\b", text, re.I) and actions:
+        return False
+    return len(actions) <= 1
+
 
 TOGGLE_COMMANDS = {
     "ENCENDIDO", "ENCENDER_CONTROL", "APAGAR_CONTROL", "ENCENDER", "APAGAR", "APAGADO", "POWER",
