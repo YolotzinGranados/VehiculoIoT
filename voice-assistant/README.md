@@ -38,6 +38,7 @@ backend/.env.example
 - Solo se exponen comandos activos cuyo nombre esté reconocido por el firmware.
 - Botones manuales envían comandos al backend por REST.
 - Gemini o Groq interpretan el audio y devuelven una propuesta. La voz nunca mueve el vehículo sin confirmación del usuario.
+- La interpretación por voz rechaza verbos de estado (encender/apagar, subir/bajar) para los botones que son pulsos de alternancia; usa sus botones manuales cuando necesites cambiar luces, mute, velocidad o encendido, porque el firmware no confirma el estado actual.
 - DETENER tiene un botón dedicado y se envía directamente por REST, sin pasar por la IA. La compuerta del servidor lo coloca por delante de movimientos pendientes; la orden en curso termina primero.
 - Grabación desde micrófono: máximo 8 segundos y 2 MB en la interfaz.
 
