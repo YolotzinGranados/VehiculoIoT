@@ -12,6 +12,31 @@ let deviceEpoch = 0;
 let bukiMode = "off", recognizer = null, listenEpoch = 0, captureEpoch = 0;
 let recognitionRestart = null, restartCount = 0, approvedClip = false;
 let recognitionFinalSeen = false, requestAbort = null;
+let groqRequests = 0;
+function diag(id, value) { $(id).textContent = String(value); }
+function diagEvent(value) {
+  diag("diagEvent", new Date().toLocaleTimeString("es-MX") + " · " + value);
+  logActivity("Voz local", value);
+}
+function clearLocalText() {
+  diag("diagTranscript", "—"); diag("diagConfidence", "—");
+  diag("diagMatch", "—");
+}
+function localResultDiagnostic(result, intent) {
+  diag("diagMatch", {wake:"Activación",sleep:"Desactivación",command:"Instrucción activa",ignore:"Sin coincidencia"}[intent]);
+  if (!$("diagConsent").checked) return;
+  diag("diagTranscript", String(result[0].transcript || "").slice(0,180));
+  const confidence = result[0].confidence;
+  diag("diagConfidence", typeof confidence === "number" && Number.isFinite(confidence) && confidence > 0 && confidence <= 1 ? Math.round(confidence*100)+" %" : "No informado");
+}
+function resetVoiceDiagnostics() {
+  groqRequests = 0; diag("diagGroq",0); clearLocalText();
+  diag("diagEngine","Sin iniciar"); diag("diagAudio","Sin detectar");
+  diag("diagSpeech","Sin detectar"); diag("diagPackage","Sin verificar");
+  diag("diagEvent","—"); diag("diagRestarts",0); diag("diagLevel","—");
+  $("diagConsent").checked = false;
+}
+
 function localPhrase(text) {
   return String(text || "").normalize("NFD").replace(/[\u0300-\u036f]/g,"").toLowerCase().replace(/[^a-z0-9\s]/g," ").replace(/\s+/g," ").trim();
 }
@@ -53,6 +78,8 @@ function stopBuki(detail = "Micrófono apagado.") {
   if (old) { try { old.abort(); } catch {} }
   mediaStream?.getTracks().forEach(t => t.stop()); mediaStream = null;
   stopWave();
+  diag("diagEngine","Detenido"); diag("diagAudio","Inactivo"); diag("diagSpeech","Inactiva"); diag("diagLevel","—");
+  clearLocalText(); $("diagConsent").checked = false;
   setBukiMode("off", detail);
   refreshVoiceControls();
 }
@@ -82,6 +109,7 @@ async function enableBuki() {
   if (!voiceAvailable() || requestingMic || document.hidden) return;
   const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
   if (!SR || !("processLocally" in SR.prototype) || typeof SR.available !== "function" || typeof SR.install !== "function") {
+    diag("diagEngine","No compatible");
     setBukiMode("off", "Este navegador no admite reconocimiento local. Usa un navegador compatible; no se enviará audio remoto.");
     return;
   }
@@ -89,11 +117,16 @@ async function enableBuki() {
   requestingMic = true; refreshVoiceControls();
   try {
     const options = {langs:["es-ES"], processLocally:true};
+    diag("diagEngine","Comprobando");
     const availability = await SR.available(options);
+    if (epoch !== listenEpoch) return;
+    diag("diagPackage",availability);
     if (availability !== "available") {
       if (!["downloadable","downloading"].includes(availability)) throw Error("Paquete local de español no disponible.");
       $("recordStatus").textContent = "Instalando paquete local de español…";
       if (!await SR.install(options)) throw Error("No se pudo instalar el paquete local.");
+      if (epoch !== listenEpoch) return;
+      diag("diagPackage","Instalado");
     }
     if (epoch !== listenEpoch || token !== expectedToken || !voiceAvailable() || document.hidden) return;
     const stream = await navigator.mediaDevices.getUserMedia({audio:true});
@@ -101,11 +134,20 @@ async function enableBuki() {
     mediaStream = stream;
     const sr = new SR(); recognizer = sr; sr.processLocally = true;
     sr.lang = "es-ES"; sr.continuous = true; sr.interimResults = false;
+    diag("diagEngine","Iniciando"); diag("diagRestarts",0);
     restartCount = 0;
     const current = () => recognizer === sr && epoch === listenEpoch && voiceAvailable() && !document.hidden;
+    sr.onstart = () => { if (current()) { diag("diagEngine","Escuchando localmente"); diagEvent("Motor iniciado"); } };
+    sr.onaudiostart = () => { if (current()) { diag("diagAudio","Activo"); diagEvent("Audio iniciado"); } };
+    sr.onaudioend = () => { if (current()) diag("diagAudio","Finalizado"); };
+    sr.onsoundstart = () => { if (current()) { diag("diagAudio","Sonido detectado"); diagEvent("Sonido detectado"); } };
+    sr.onsoundend = () => { if (current()) diag("diagAudio","Sin sonido"); };
+    sr.onspeechend = () => { if (current()) { diag("diagSpeech","Finalizada"); diagEvent("Fin de voz"); } };
+    sr.onnomatch = () => { if (current()) { diag("diagMatch","Sin resultado"); diagEvent("Sin coincidencia del motor"); discardClip(); } };
     sr.onspeechstart = () => {
       if (!current()) return;
       recognitionFinalSeen = false;
+      diag("diagSpeech","Detectada"); diagEvent("Inicio de voz");
       try { beginBukiClip(); } catch { stopBuki("No se pudo iniciar la captura local."); }
     };
     sr.onresult = e => {
@@ -114,6 +156,7 @@ async function enableBuki() {
         if (!e.results[i].isFinal) continue;
         recognitionFinalSeen = true; restartCount = 0;
         const intent = bukiIntent(e.results[i][0].transcript, bukiMode);
+        localResultDiagnostic(e.results[i],intent); diagEvent("Resultado local final: " + intent);
         if (intent === "sleep") { sleepBuki(); continue; }
         if (intent === "wake") { captureEpoch++; setBukiMode("active","Buki activo · Di una instrucción."); continue; }
         if (mediaRecorder?.state === "recording") {
@@ -126,15 +169,18 @@ async function enableBuki() {
     };
     sr.onerror = e => {
       if (!current()) return;
+      diagEvent("Error del motor: " + e.error);
       if (e.error === "no-speech") { discardClip(); return; }
       stopBuki("Reconocimiento local detenido: " + e.error + ". Habilita Buki nuevamente.");
     };
     sr.onend = () => {
       if (!current()) return;
+      diag("diagEngine","Interrumpido"); diagEvent("Motor finalizado");
       if (!recognitionFinalSeen) discardClip();
       if (++restartCount > 5) { stopBuki("El reconocimiento local se interrumpió. Habilita Buki nuevamente."); return; }
       recognitionRestart = setTimeout(() => {
         if (!current()) return;
+        diag("diagRestarts", Number($("diagRestarts").textContent || 0)+1); diagEvent("Reinicio local");
         try { sr.start(); } catch { stopBuki("No se pudo reanudar el reconocimiento local."); }
       }, 300);
     };
@@ -259,6 +305,8 @@ function startWave(stream) {
     if (!ctx) return;
     const draw = () => {
       analyser.getByteTimeDomainData(samples);
+      const rms = Math.sqrt(samples.reduce((sum,v)=>sum+((v-128)/128)**2,0)/samples.length);
+      diag("diagLevel",Math.round(rms*100)+" % RMS");
       ctx.clearRect(0, 0, canvas.width, canvas.height);
       ctx.strokeStyle = "#a3e635";
       ctx.lineWidth = 2;
@@ -378,7 +426,7 @@ async function startSession() {
       body:JSON.stringify({id_vehiculo:VEHICLE_ID})
     });
     token = session.access_token;
-    resetMovementHistory();
+    resetMovementHistory(); resetVoiceDiagnostics();
     socket = new WebSocket("wss://44.196.22.143:8000" + session.websocket, ["guest-control", token]);
     socket.onopen = async () => {
       serviceState("wsState", "Conectado", "ok");
@@ -494,6 +542,8 @@ $("stopButton").addEventListener("click", () => {
   // STOP usa la API directamente; no pasa por reconocimiento ni confirmación de voz.
   sendCommand(stopCommand, true);
 });
+$("diagConsent").addEventListener("change", clearLocalText);
+$("diagClear").addEventListener("click", clearLocalText);
 $("recordButton").addEventListener("click", () => {
   if (bukiMode !== "off") stopBuki();
   else void enableBuki();
@@ -518,6 +568,7 @@ async function submitAudio(blob, duration, recordingToken, clipEpoch) {
     form.append("audio", blob, `orden.${extension}`);
     form.append("provider", "groq");
     form.append("duration_ms", String(Math.max(1,duration)));
+    groqRequests++; diag("diagGroq",groqRequests);
     const result = await api("/voice/interpret", {method:"POST", body:form, signal:abort.signal});
     if (abort.signal.aborted || clipEpoch !== captureEpoch || bukiMode !== "active" || !recordingToken || recordingToken !== token || !voiceAvailable()) {
       serviceState("aiState", "Sin verificar");

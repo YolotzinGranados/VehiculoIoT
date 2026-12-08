@@ -8,7 +8,7 @@
 <link rel="icon" type="image/svg+xml" href="./assets/favicon.svg">
 <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet" integrity="sha384-QWTKZyjpPEjISv5WaRU9OFeRpok6YctnYmDr5pNlyT2bRjXh0JMhjY6hW+ALEwIH" crossorigin="anonymous">
 <link rel="stylesheet" href="./assets/tokens.css">
-<link rel="stylesheet" href="./assets/styles.css?v=wss-history-1">
+<link rel="stylesheet" href="./assets/styles.css?v=buki-diag-1">
 </head>
 <body>
 <a class="skip-link" href="#main">Ir al contenido</a>
@@ -34,6 +34,14 @@
 <div class="voice-stage"><div class="mic-rings"><button id="recordButton" class="mic-button" disabled aria-label="Habilitar Buki"> <svg aria-hidden="true" viewBox="0 0 24 24"><rect x="9" y="2" width="6" height="13" rx="3"/><path d="M5 10v2a7 7 0 0 0 14 0v-2M12 19v3m-4 0h8"/></svg><span id="recordLabel">Habilitar Buki</span></button></div>
 <canvas id="waveform" width="560" height="76" aria-hidden="true"></canvas><p id="recordStatus" class="muted" aria-live="polite">Micrófono sin activar · Habilita Buki</p><p id="bukiState" class="catalog-label" role="status">Micrófono apagado</p></div>
 <p class="privacy-note">Di «Buki» para activar y «Gracias Buki» para volver a espera. El reconocimiento de activación es local; solo las instrucciones activas se envían a Groq (máximo 8 s / 2 MB). La prueba WSS se envía automáticamente al reconocer una orden válida; el movimiento físico siempre requiere confirmación.</p>
+<details class="voice-diagnostic" id="voiceDiagnostic"><summary><strong>Diagnóstico de voz local</strong></summary>
+<p class="muted">Solo diagnóstico del navegador. No envía audio adicional ni guarda transcripciones.</p>
+<dl class="voice-diag-grid"><dt>Motor local</dt><dd id="diagEngine">Sin iniciar</dd><dt>Idioma</dt><dd>es-ES</dd><dt>Paquete</dt><dd id="diagPackage">Sin verificar</dd><dt>Audio / sonido</dt><dd id="diagAudio">Sin detectar</dd><dt>Voz</dt><dd id="diagSpeech">Sin detectar</dd><dt>Nivel relativo</dt><dd id="diagLevel">—</dd><dt>Activación esperada</dt><dd>Buki</dd><dt>Resultado</dt><dd id="diagMatch">—</dd><dt>Reinicios</dt><dd id="diagRestarts">0</dd><dt>Solicitudes de voz a API</dt><dd id="diagGroq">0</dd><dt>Último evento</dt><dd id="diagEvent">—</dd></dl>
+<label class="diag-consent"><input type="checkbox" id="diagConsent"> Mostrar temporalmente la frase reconocida localmente (incluye modo espera)</label>
+<dl class="voice-diag-grid"><dt>Última frase local</dt><dd id="diagTranscript">—</dd><dt>Confianza</dt><dd id="diagConfidence">—</dd></dl>
+<button type="button" class="secondary" id="diagClear">Borrar frase local</button>
+<p class="muted">El contador indica solicitudes iniciadas desde esta página, no llamadas confirmadas por Groq.</p>
+</details>
 <div class="transcription"><p class="eyebrow">TRANSCRIPCIÓN</p><p id="heardText" class="muted" aria-live="polite">Aquí aparecerá tu instrucción.</p></div>
 <div id="proposalEmpty" class="proposal-empty"><strong>Propuesta de comando</strong><p class="muted">Esperando una instrucción válida.</p></div>
 <div id="proposal" class="proposal" hidden><p class="eyebrow">PROPUESTA · SIN EJECUTAR</p><p>Escuché: <span id="transcript"></span></p><strong id="proposalCommand" class="command-name"></strong><p>Código: <code id="proposalCode"></code></p><details><summary>Ver JSON de la propuesta</summary><pre id="proposalJson"></pre></details><p id="toggleWarning" hidden role="alert" style="color:var(--warning);border:1px solid var(--warning);border-radius:12px;padding:12px">Esta orden alterna una función. Su estado actual es desconocido. Confirma solo si deseas cambiarlo.</p><div class="actions"><button id="confirmButton" class="primary" hidden disabled>Confirmar y ejecutar</button><button id="rejectButton" class="secondary">Descartar</button></div></div>
@@ -54,6 +62,6 @@
 <details class="panel activity"><summary><strong>Consola de actividad</strong><small>HTTP / WSS / IA</small></summary><ol id="activityLog" aria-live="polite" aria-label="Eventos recientes"></ol></details>
 <footer>CONTROL IoT <span>·</span> Tecnología de control inteligente. <small>Sin Internet, el servidor no puede recibir nuevas órdenes.</small></footer>
 </main>
-<script type="module" src="./assets/app.js?v=buki-local-2"></script>
+<script type="module" src="./assets/app.js?v=buki-diag-1"></script>
 </body>
 </html>
