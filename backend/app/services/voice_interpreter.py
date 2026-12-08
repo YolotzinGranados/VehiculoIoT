@@ -90,7 +90,7 @@ def _groq_alias(transcript: str, catalog: list[dict]) -> str | None:
 # Semantic fallback is a proposal only. Independent conservative lexical checks
 # apply before and after the model; no model-provided IDs, durations or actions.
 _SEMANTIC_COMMANDS = {
-    "AVANZAR": (r"\b(?:avanz\w*|adelante|delante)\b",),
+    "AVANZAR": (r"\b(?:avanz\w*|avanc\w*|adelante|delante)\b",),
     "RETROCEDER": (r"\b(?:retroced\w*|atras|reversa)\b",),
     "GIRAR_IZQUIERDA": (r"\bizquierda\b", r"\b(?:gir\w*|dobl\w*|volte\w*|muev\w*|mover\w*|ve|vayas|dirig\w*)\b"),
     "GIRAR_DERECHA": (r"\bderecha\b", r"\b(?:gir\w*|dobl\w*|volte\w*|muev\w*|mover\w*|ve|vayas|dirig\w*)\b"),
@@ -110,7 +110,7 @@ _SEMANTIC_BLOCK = re.compile(
     r"enciend\w*|prend\w*|apag\w*|activ\w*|desactiv\w*|aument\w*|disminu\w*|mas|menos|segundos?|metros?|centimetros?|grados?)\b"
 )
 _REQUEST = re.compile(r"^(?:(?:por favor|sol)[ ,]+)*(?:quiero que|necesito que|me gustaria que|te pido que|puedes|podrias|podria|quisiera que|"
-                      r"avanz\w*|retroced\w*|gir\w*|dobl\w*|volte\w*|muev\w*|mover\w*|ve|vayas|dirig\w*|da|sigue|"
+                      r"avanz\w*|avanc\w*|retroced\w*|gir\w*|dobl\w*|volte\w*|muev\w*|mover\w*|ve|vayas|dirig\w*|da|sigue|"
                       r"sub\w*|levant\w*|elev\w*|baj\w*|descend\w*|abr\w*|cierr\w*|cerr\w*|deten\w*|deteng\w*|fren\w*|deja|cambi\w*|altern\w*)\b")
 def _semantic_candidates(transcript: str, catalog: list[dict]) -> list[str]:
     text = unicodedata.normalize("NFD", transcript.lower().strip())
@@ -131,7 +131,7 @@ def _semantic_candidates(transcript: str, catalog: list[dict]) -> list[str]:
         if re.search(r"\b"+a+r"\b", text) and re.search(r"\b"+b+r"\b", text):
             return []
     # Reject a second action even if the second action lacks enough detail.
-    actions = re.findall(r"\b(?:avanz\w*|retroced\w*|gir\w*|dobl\w*|volte\w*|muev\w*|mover\w*|sub\w*|levant\w*|elev\w*|baj\w*|descend\w*|abr\w*|cierr\w*|cerr\w*|deten\w*|deteng\w*|fren\w*|cambi\w*|altern\w*)\b", text)
+    actions = re.findall(r"\b(?:avanz\w*|avanc\w*|retroced\w*|gir\w*|dobl\w*|volte\w*|muev\w*|mover\w*|sub\w*|levant\w*|elev\w*|baj\w*|descend\w*|abr\w*|cierr\w*|cerr\w*|deten\w*|deteng\w*|fren\w*|cambi\w*|altern\w*)\b", text)
     if len(actions) > 1:
         return []
     matches = [str(c["nombre"]) for c in catalog if c.get("activo") and c.get("nombre") == possible[0]]

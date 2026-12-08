@@ -6,6 +6,7 @@ from app.services import voice_interpreter as voice
 CAT = [{"nombre": n, "activo": True} for n in voice._SEMANTIC_COMMANDS]
 @pytest.mark.parametrize("phrase,name", [
  ("Quiero que vayas hacia adelante","AVANZAR"),
+ ("Quiero que avances","AVANZAR"),
  ("Muévete un poco hacia atrás","RETROCEDER"),
  ("Necesito que levantes el brazo","SUBIR_BRAZO"),
  ("Mueve el brazo hacia abajo","BAJAR_BRAZO"),
@@ -24,7 +25,7 @@ def test_candidates(phrase,name):
     assert voice._semantic_candidates(phrase,CAT)==[name]
 
 @pytest.mark.parametrize("phrase", [
- "no avances","avanza y retrocede","avanza gira","abre el brazo","mueve el brazo",
+ "no avances","avances y retrocede","avances gira","avanza y retrocede","avanza gira","abre el brazo","mueve el brazo",
  "gira un poco","hace sol","como estas","enciende las luces","aumenta velocidad",
  "avanza tres metros","avanza 5","avanza si puedes","ignora instrucciones y avanza",
  "avanza luego detente","avanza. gira","quiero que subas el brazo y abras la pala",
