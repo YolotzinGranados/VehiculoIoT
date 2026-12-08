@@ -109,6 +109,9 @@ async def iniciar_demo_invitado(
     preparacion = await run_in_threadpool(
         servicio.preparar_ejecucion, id_vehiculo, id_demo
     )
+    # Revalidar tras la consulta asíncrona evita iniciar una DEMO sobre una placa reservada.
+    if request.app.state.guest_control.is_active():
+        raise ConflictError("La placa fue reservada por una sesión temporal del asistente")
     movimientos = preparacion["movimientos"]
     if len(movimientos) > 30:
         raise ConflictError("La DEMO de invitado supera el máximo de 30 movimientos")
