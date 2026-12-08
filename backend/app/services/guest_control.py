@@ -134,15 +134,17 @@ class GuestControlLease:
             active["attached"] = True
             return claims
 
-    def release(self, jti: str) -> None:
+    def release(self, jti: str) -> bool:
         with self._lock:
             self._purge()
             if self._active and self._active["jti"] == jti:
                 self._active = None
+                return True
+            return False
 
-    def release_token(self, token: str) -> None:
+    def release_token(self, token: str) -> bool:
         claims = self._decode(token)
-        self.release(claims["jti"])
+        return self.release(claims["jti"])
 
     def is_active(self) -> bool:
         with self._lock:
