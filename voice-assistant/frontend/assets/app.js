@@ -151,8 +151,11 @@ document.addEventListener("visibilitychange", () => {
     status("Control desarmado", "La pestaña está en segundo plano. Vuelve a conectar para operar.");
   }
 });
-window.addEventListener("beforeunload", () => {
+window.addEventListener("pagehide", () => {
   mediaStream?.getTracks().forEach(track => track.stop());
+  if (token) fetch(API + "/invitado/sesion-control", {
+    method:"DELETE", headers:{Authorization:`Bearer ${token}`}, keepalive:true, mode:"cors"
+  }).catch(() => {});
   if (socket?.readyState === WebSocket.OPEN) socket.close();
 });
 startSession();
