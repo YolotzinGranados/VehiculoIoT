@@ -57,10 +57,14 @@ async def crear_sesion_control(
     if runner.activa(datos.id_vehiculo):
         raise ConflictError("El vehículo tiene una DEMO en ejecución; espera a que termine antes de abrir el asistente.")
     manager = request.app.state.ws_manager
-    if manager.total_clientes_globales() > 0:
-        raise ConflictError("Hay otra sesión conectada a la placa. Cierra ese control antes de iniciar el asistente.")
     lease = request.app.state.guest_control
-    return lease.issue(datos.id_vehiculo)
+    if not manager.reservar_control_invitado(lease.ttl_seconds):
+        raise ConflictError("Hay otra sesión conectada a la placa. Cierra ese control antes de iniciar el asistente.")
+    try:
+        return lease.issue(datos.id_vehiculo)
+    except Exception:
+        manager.liberar_control_invitado()
+        raise
 
 
 @router.delete("/invitado/sesion-control")
@@ -70,6 +74,7 @@ def cerrar_sesion_control(
 ):
     token = _token_from_header(authorization)
     request.app.state.guest_control.release_token(token)
+    request.app.state.ws_manager.liberar_control_invitado()
     return {"mensaje": "Sesión temporal cerrada"}
 
 
@@ -212,7 +217,8 @@ async def websocket_control_invitado(websocket: WebSocket, id_vehiculo: int):
         await websocket.accept(subprotocol="guest-control")
         estado_service = crear_estado_service(app.state.db, app.state.executor)
         estado = await run_in_threadpool(estado_service.obtener, id_vehiculo)
-        manager.registrar(id_vehiculo, websocket)
+        if not manager.registrar(id_vehiculo, websocket, guest=True):
+            raise ConflictError("La placa está ocupada por otra sesión de control")
         registered = True
         await manager.seleccionar_vehiculo(id_vehiculo)
         await websocket.send_json(ev.evento_estado_inicial(estado))
@@ -244,3 +250,4 @@ async def websocket_control_invitado(websocket: WebSocket, id_vehiculo: int):
             manager.desconectar(id_vehiculo, websocket)
         if claims:
             lease.release(claims["jti"])
+            manager.liberar_control_invitado()
