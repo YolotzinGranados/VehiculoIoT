@@ -31,7 +31,7 @@ backend/.env.example
 
 ## Funcionalidad
 
-- Inicio automático de sesión temporal; no pide correo, contraseña ni crea usuarios en RDS.
+- La sesión temporal se solicita al pulsar **Conectar con excavadora**; abrir la página no reserva la placa. No pide correo, contraseña ni crea usuarios en RDS.
 - Token firmado de corta duración, restringido a `GUEST_CONTROL_VEHICLE_ID` (por defecto 1).
 - Lease exclusivo de la única placa ESP8266; impide que otras sesiones REST/WSS o DEMOs cambien el vehículo mientras el asistente tiene el control.
 - Catálogo dinámico desde RDS: no se fijan IDs de comandos en el frontend.
@@ -98,7 +98,7 @@ uvicorn app.main:app --host 0.0.0.0 --port 8000 --workers 1
 ```
 
 3. Sirve `frontend/voice-assistant/` mediante HTTPS o localhost. No abras el HTML como archivo `file://`; el micrófono necesita un contexto seguro.
-4. La interfaz solicita la sesión para el vehículo configurado y espera el evento `dispositivo_listo` del ESP8266.
+4. Pulsa **Conectar con excavadora** para solicitar la sesión temporal y espera el evento `dispositivo_listo` del ESP8266. Al terminar, pulsa **Desconectar** para liberar la placa.
 5. Prueba primero con el vehículo físicamente inmovilizado y con el área despejada.
 
 La URL de API/WSS de esta versión está configurada en `frontend/voice-assistant/assets/app.js` como `https://44.196.22.143:8000`.
