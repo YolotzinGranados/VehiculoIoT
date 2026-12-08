@@ -97,7 +97,7 @@ Las claves de Gemini y Groq permanecen en el servidor. No deben incluirse en Jav
 uvicorn app.main:app --host 0.0.0.0 --port 8000 --workers 1
 ```
 
-3. Sirve `frontend/voice-assistant/` mediante HTTPS o localhost. No abras el HTML como archivo `file://`; el micrófono necesita un contexto seguro.
+3. Sirve `frontend/voice-assistant/` mediante HTTPS o localhost. No abras el HTML como archivo `file://`; el micrófono necesita un contexto seguro. Si pruebas en local, agrega el origen exacto (por ejemplo, `http://localhost:5500`) a `FRONTEND_ALLOWED_ORIGINS` en `.env`, separado por comas.
 4. Pulsa **Conectar con excavadora** para solicitar la sesión temporal y espera el evento `dispositivo_listo` del ESP8266. Al terminar, pulsa **Desconectar** para liberar la placa.
 5. Prueba primero con el vehículo físicamente inmovilizado y con el área despejada.
 
