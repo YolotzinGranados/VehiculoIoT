@@ -3,7 +3,7 @@ const VEHICLE_ID = 1;
 const $ = (id) => document.getElementById(id);
 let token = null, socket = null, commands = [], stopCommand = null;
 let mediaRecorder = null, mediaStream = null, chunks = [], startedAt = 0, timer = null;
-let proposal = null, ready = false, busy = false;
+let proposal = null, ready = false, busy = false, discardRecording = false;
 
 function status(text, detail = "", ok = false) {
   $("statusText").textContent = text;
@@ -106,7 +106,9 @@ $("recordButton").addEventListener("click", async () => {
     mediaRecorder.ondataavailable = e => { if (e.data.size) chunks.push(e.data); };
     mediaRecorder.onstop = submitAudio;
     startedAt = Date.now();
+    discardRecording = false;
     mediaRecorder.start();
+    $("cancelRecordButton").hidden = false;
     $("recordButton").textContent = "Detener grabación";
     $("recordStatus").textContent = "Grabando… máximo 8 segundos";
     timer = setTimeout(() => { if (mediaRecorder?.state === "recording") mediaRecorder.stop(); }, 8000);
@@ -120,6 +122,13 @@ async function submitAudio() {
   mediaStream?.getTracks().forEach(track => track.stop());
   mediaStream = null;
   $("recordButton").textContent = "Iniciar grabación";
+  $("cancelRecordButton").hidden = true;
+  if (discardRecording) {
+    discardRecording = false;
+    chunks = [];
+    $("recordStatus").textContent = "Grabación cancelada; no se envió audio.";
+    return;
+  }
   $("recordStatus").textContent = "Interpretando audio…";
   try {
     const mime = mediaRecorder.mimeType || "audio/webm";
@@ -142,6 +151,12 @@ async function submitAudio() {
     $("proposal").hidden = true;
   }
 }
+$("cancelRecordButton").addEventListener("click", () => {
+  if (mediaRecorder?.state === "recording") {
+    discardRecording = true;
+    mediaRecorder.stop();
+  }
+});
 $("confirmButton").addEventListener("click", async () => {
   if (!proposal || !ready) return;
   const command = commands.find(c => c.id_comando === proposal.id_comando);
