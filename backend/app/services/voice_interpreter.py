@@ -23,7 +23,7 @@ def _json_object(raw: str) -> dict:
 
 def _prompt(catalog: list[dict]) -> str:
     safe_catalog = [
-        {"nombre": str(c["nombre"]), "descripcion": str(c.get("descripcion") or "")}
+        {"nombre": str(c["nombre"])}
         for c in catalog if c.get("activo")
     ]
     return (
