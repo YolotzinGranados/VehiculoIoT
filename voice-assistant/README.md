@@ -157,3 +157,13 @@ No se ha desplegado esta rama en EC2. Para hacerlo después de revisar y aprobar
 - DETENER se envía sin IA y la compuerta del backend lo prioriza frente a movimientos en cola; no interrumpe una orden que ya se está enviando y no tiene ACK físico individual. No es un paro de emergencia certificado. Si falla Internet, API o WSS, la orden remota no puede llegar; se mantiene el fail-safe local del firmware.
 - El lease es de proceso y requiere un worker. No es un mecanismo de exclusión distribuido.
 - La IA puede equivocarse. Las órdenes ambiguas, negadas o compuestas se rechazan y toda propuesta de voz requiere confirmación humana.
+
+## Identidad visual del asistente
+
+El frontend independiente utiliza una copia de los tokens de CONTROL (azul profundo y verde lima), con acentos industriales amarillos y STOP rojo. Bootstrap 5.3.3 se carga por CDN con SRI; el CSS propio mantiene el diseño incluso si la CDN no está disponible. No se modifica CONTROL.
+
+- Panel de voz y control manual adaptables a móvil/escritorio; favicon propio.
+- Onda de audio real mediante Web Audio API, sin reproducción ni grabación adicional; se cierra el contexto al terminar, cancelar o salir de la página. Si no está disponible, se conserva la captura original.
+- Diagnóstico API basado en la última respuesta HTTP y su latencia hasta cabeceras; WSS indica el socket del navegador, no ejecución física. RDS queda Sin verificar. IA refleja el último resultado. Consola local de hasta 40 eventos sin tokens ni audio; no persiste datos.
+- La propuesta muestra código y JSON recibidos; no se inventan códigos. No se alteran las rutas, permisos, catálogo ni confirmación manual.
+- Validación visual sugerida: escritorio, móvil 320–800 px, teclado, contraste, micrófono permitido/denegado y grabación cancelada; sin conectar hardware para la revisión visual. El control real sigue dependiendo del backend y la placa según el contrato existente.
