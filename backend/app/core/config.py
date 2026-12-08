@@ -1,15 +1,21 @@
 """Configuración central de FastAPI y Amazon RDS."""
+import os
 from functools import lru_cache
 from pathlib import Path
 from typing import Optional
 
+from dotenv import load_dotenv
 from pydantic import SecretStr
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 BASE_DIR = Path(__file__).resolve().parents[2]
+load_dotenv(BASE_DIR / ".env")
 
-FRONTEND_ALLOWED_ORIGINS = (
-    "https://yolotzingranados.github.io",
+DEFAULT_FRONTEND_ALLOWED_ORIGINS = ("https://yolotzingranados.github.io",)
+FRONTEND_ALLOWED_ORIGINS = tuple(
+    origin.strip()
+    for origin in os.getenv("FRONTEND_ALLOWED_ORIGINS", ",".join(DEFAULT_FRONTEND_ALLOWED_ORIGINS)).split(",")
+    if origin.strip()
 )
 
 
