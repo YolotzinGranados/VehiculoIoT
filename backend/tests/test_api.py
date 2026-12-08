@@ -120,6 +120,16 @@ class TestMovimientoIndividual:
         rds.d["estado"][1]["conectado"] = 1  # el microcontrolador (práctica futura) lo marcaría
         client.post("/vehiculos/1/movimientos", json={"id_comando": 2}, headers=CONTROL)
         assert rds.d["estado"][1]["conectado"] == 1  # se conserva
+    def test_movimiento_se_rechaza_si_esp8266_no_esta_listo(self, client, rds, monkeypatch):
+        monkeypatch.setattr(client.app.state.ws_manager, "listo_para_vehiculo", lambda _id: False)
+        antes = repr(rds.d)
+        response = client.post(
+            "/vehiculos/1/movimientos",
+            json={"id_comando": 1},
+            headers=CONTROL,
+        )
+        assert response.status_code == 409
+        assert repr(rds.d) == antes  # no se registra si la placa no confirmó disponibilidad
 
     def _rechazo(self, client, rds, id_v, id_c, codigo):
         antes = repr(rds.d)
