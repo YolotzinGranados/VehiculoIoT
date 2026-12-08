@@ -127,11 +127,11 @@ def health(db: Database = Depends(get_db)):
 
 # ==========================================================
 # CORS GLOBAL — CONTROL IoT
-# Envuelve toda la aplicación, incluidas las respuestas 500.
+# Se registra como middleware para conservar la instancia FastAPI y su estado.
 # ==========================================================
 
-app = CORSMiddleware(
-    app=app,
+app.add_middleware(
+    CORSMiddleware,
     allow_origins=[
         "https://yolotzingranados.github.io",
     ],
