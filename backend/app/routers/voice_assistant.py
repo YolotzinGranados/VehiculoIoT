@@ -6,11 +6,11 @@ vehículo habilitado para exhibición, una conexión WSS y un lease de corta dur
 import asyncio
 import re
 
-from fastapi import APIRouter, File, Form, Header, Request, UploadFile, WebSocket, WebSocketDisconnect
+from fastapi import APIRouter, Depends, File, Form, Header, Request, UploadFile, WebSocket, WebSocketDisconnect
 from fastapi.concurrency import run_in_threadpool
 
 from app.core.config import get_settings
-from app.core.dependencies import get_comando_service, get_db, get_movimiento_service, get_ws_manager
+from app.core.dependencies import crear_estado_service, get_comando_service, get_db, get_movimiento_service, get_ws_manager
 from app.core.exceptions import ConflictError, ForbiddenError, ServiceUnavailableError, UnauthorizedError
 from app.models.voice import GuestControlSessionIn, GuestMovementIn, VoiceInterpretOut
 from app.repositories.auth_repository import AuthRepository
@@ -49,10 +49,13 @@ def _assert_guest_vehicle(db, vehicle_id: int):
 @router.post("/invitado/sesion-control", status_code=201)
 async def crear_sesion_control(
     datos: GuestControlSessionIn,
-    db=__import__("fastapi").Depends(get_db),
-    request: Request = None,
+    request: Request,
+    db=Depends(get_db),
 ):
     _assert_guest_vehicle(db, datos.id_vehiculo)
+    manager = request.app.state.ws_manager
+    if manager.total_clientes_globales() > 0:
+        raise ConflictError("Hay otra sesión conectada a la placa. Cierra ese control antes de iniciar el asistente.")
     lease = request.app.state.guest_control
     return lease.issue(datos.id_vehiculo)
 
@@ -72,8 +75,8 @@ async def catalogo_control_invitado(
     id_vehiculo: int,
     request: Request,
     authorization: str | None = Header(default=None, alias="Authorization"),
-    db=__import__("fastapi").Depends(get_db),
-    servicio=__import__("fastapi").Depends(get_comando_service),
+    db=Depends(get_db),
+    servicio=Depends(get_comando_service),
 ):
     token = _token_from_header(authorization)
     request.app.state.guest_control.validate(token, id_vehiculo, require_attached=True)
@@ -88,8 +91,8 @@ async def movimiento_invitado(
     request: Request,
     authorization: str | None = Header(default=None, alias="Authorization"),
     db=__import__("fastapi").Depends(get_db),
-    servicio=__import__("fastapi").Depends(get_movimiento_service),
-    manager: WebSocketManager = __import__("fastapi").Depends(get_ws_manager),
+    servicio=Depends(get_movimiento_service),
+    manager: WebSocketManager = Depends(get_ws_manager),
 ):
     token = _token_from_header(authorization)
     request.app.state.guest_control.validate(token, id_vehiculo, require_attached=True)
@@ -121,10 +124,7 @@ async def interpretar_voz(
     servicio=__import__("fastapi").Depends(get_comando_service),
 ):
     token = _token_from_header(authorization)
-    claims = request.app.state.guest_control.validate(
-        token, int(request.app.state.guest_control._decode(token)["vehicle_id"]),
-        require_attached=True,
-    )
+    claims = request.app.state.guest_control.validate_token(token, require_attached=True)
     vehicle_id = int(claims["vehicle_id"])
     _assert_guest_vehicle(db, vehicle_id)
 
@@ -203,9 +203,7 @@ async def websocket_control_invitado(websocket: WebSocket, id_vehiculo: int):
         claims = lease.attach(token, id_vehiculo)
         await run_in_threadpool(_assert_guest_vehicle, app.state.db, id_vehiculo)
         await websocket.accept(subprotocol="guest-control")
-        estado_service = __import__(
-            "app.core.dependencies", fromlist=["crear_estado_service"]
-        ).crear_estado_service(app.state.db, app.state.executor)
+        estado_service = crear_estado_service(app.state.db, app.state.executor)
         estado = await run_in_threadpool(estado_service.obtener, id_vehiculo)
         manager.registrar(id_vehiculo, websocket)
         registered = True
