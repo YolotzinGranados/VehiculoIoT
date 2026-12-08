@@ -45,6 +45,7 @@ class Settings(BaseSettings):
 
     # Asistente de voz y control temporal invitado
     guest_control_ttl_seconds: int = 600
+    guest_control_vehicle_id: int = 1
     gemini_api_key: Optional[SecretStr] = None
     groq_api_key: Optional[SecretStr] = None
     voice_default_provider: str = "gemini"
