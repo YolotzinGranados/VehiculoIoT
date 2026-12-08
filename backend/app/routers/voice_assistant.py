@@ -24,7 +24,7 @@ AUDIO_MIMES = {
     "audio/x-wav", "audio/mpeg", "audio/mp4", "audio/aac",
 }
 NEGATION_RE = re.compile(r"\b(no|nunca|jamás|jamas|sin)\b", re.I)
-MULTI_RE = re.compile(r"\b(y luego|después|despues|luego|primero|posteriormente)\b", re.I)
+MULTI_RE = re.compile(r"\b(y|e|pero|aunque|mientras|luego|después|despues|primero|posteriormente|también|además)\b", re.I)
 
 
 def _token_from_header(authorization: str | None) -> str:
