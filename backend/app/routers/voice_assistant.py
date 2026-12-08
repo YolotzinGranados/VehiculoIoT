@@ -74,12 +74,6 @@ TOGGLE_COMMANDS = {
     "AUMENTAR_VELOCIDAD", "DISMINUIR_VELOCIDAD",
     "LUCES", "ENCENDER_LUCES", "APAGAR_LUCES",
 }
-TOGGLE_STATE_RE = re.compile(
-    r"\b(enciende|encender|prende|prender|apaga|apagar|activa|activar|desactiva|desactivar|"
-    r"mutea|mutear|desmutea|desmutear|silencia|silenciar|sube|subir|baja|bajar|"
-    r"aumenta|aumentar|disminuye|disminuir)\b", re.I,
-)
-
 
 def _token_from_header(authorization: str | None) -> str:
     scheme, sep, token = (authorization or "").partition(" ")
@@ -93,6 +87,10 @@ def _normal(value: str) -> str:
     value = unicodedata.normalize("NFD", str(value or "").strip().upper())
     value = "".join(c for c in value if unicodedata.category(c) != "Mn")
     return re.sub(r"[ -]+", "_", value)
+
+def _es_comando_toggle(command_name: str) -> bool:
+    """Los botones de pulso alternan estado; sin telemetría no son órdenes de voz seguras."""
+    return _normal(command_name) in TOGGLE_COMMANDS
 
 
 def _firmware_compatible(command: dict) -> bool:
@@ -288,12 +286,12 @@ async def interpretar_voz(
             mensaje="La orden no coincide con un comando activo del catálogo.",
         )
 
-    if _normal(command["nombre"]) in TOGGLE_COMMANDS and TOGGLE_STATE_RE.search(transcript):
+    if _es_comando_toggle(command["nombre"]):
         return VoiceInterpretOut(
             valido=False, transcripcion=transcript,
             mensaje=(
-                "Ese control funciona mediante un pulso que alterna su estado; "
-                "no puedo garantizar encenderlo, apagarlo o subirlo. Usa el botón manual."
+                "Ese botón alterna su estado y el firmware no informa si está encendido o apagado. "
+                "Usa el control manual para evitar invertir el estado por error."
             ),
         )
 
