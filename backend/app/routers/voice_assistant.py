@@ -161,8 +161,9 @@ async def interpretar_voz(
     vehicle_id = int(claims["vehicle_id"])
     await run_in_threadpool(_assert_guest_vehicle, db, vehicle_id)
 
-    mime_type = (audio.content_type or "").lower()
-    if mime_type not in AUDIO_MIMES:
+    received_mime = (audio.content_type or "").lower()
+    mime_type = received_mime.split(";", 1)[0].strip()
+    if received_mime not in AUDIO_MIMES and mime_type not in AUDIO_MIMES:
         raise ConflictError("Formato de audio no admitido")
     settings = get_settings()
     raw = await audio.read(settings.voice_max_audio_bytes + 1)
