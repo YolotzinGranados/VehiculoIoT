@@ -36,7 +36,7 @@ async function startSession() {
       status("Sesión conectada", "Esperando confirmación de la placa ESP8266…", false);
       try {
         commands = (await api(`/invitado/vehiculos/${VEHICLE_ID}/comandos`)).filter(c => c.activo);
-        stopCommand = commands.find(c => c.nombre.trim().toUpperCase() === "DETENER") || null;
+        stopCommand = commands.find(c => ["DETENER", "DETENER_TODO"].includes(c.nombre.trim().toUpperCase())) || null;
         renderCommands();
       } catch (e) { status("No se pudo cargar el catálogo", e.message); }
     };
