@@ -19,6 +19,7 @@ Instala las dependencias de `backend/requirements.txt` en el entorno de la API. 
 ```env
 AUTH_SECRET_KEY=una_clave_larga_aleatoria_de_32_caracteres_o_mas
 GUEST_CONTROL_TTL_SECONDS=600
+GUEST_CONTROL_VEHICLE_ID=1
 GEMINI_API_KEY=
 GROQ_API_KEY=
 VOICE_DEFAULT_PROVIDER=gemini
