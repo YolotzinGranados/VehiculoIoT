@@ -6,6 +6,7 @@ el código desde el catálogo vigente; este módulo nunca ejecuta movimientos.
 import json
 import re
 import logging
+import unicodedata
 
 from app.core.exceptions import ServiceUnavailableError
 
@@ -88,6 +89,42 @@ def _gemini(audio: bytes, mime_type: str, catalog: list[dict], api_key: str, mod
     return _json_object(getattr(response, "text", "") or "")
 
 
+# Coincidencias completas: no se extraen órdenes de frases ambiguas.
+_GROQ_ALIASES = {
+    "AVANZAR": ("avanza", "avanzar", "adelante", "avanza hacia adelante", "avanza hacia delante", "ve hacia adelante"),
+    "RETROCEDER": ("retrocede", "retroceder", "reversa", "hacia atras", "ve hacia atras", "retrocede hacia atras"),
+    "GIRAR_IZQUIERDA": ("gira a la izquierda", "gira hacia la izquierda", "gira para la izquierda", "girar izquierda", "girar a la izquierda", "izquierda"),
+    "GIRAR_DERECHA": ("gira a la derecha", "gira hacia la derecha", "gira para la derecha", "girar derecha", "girar a la derecha", "derecha"),
+    "SUBIR_BRAZO": ("sube el brazo", "subir brazo", "levanta el brazo", "subir el brazo"),
+    "BAJAR_BRAZO": ("baja el brazo", "bajar brazo", "bajar el brazo"),
+    "ABRIR_PALA": ("abre la pala", "abrir pala", "abrir la pala"),
+    "CERRAR_PALA": ("cierra la pala", "cerrar pala", "cerrar la pala"),
+    "SUBIR_PALA": ("sube la pala", "subir pala", "levanta la pala"),
+    "BAJAR_PALA": ("baja la pala", "bajar pala"),
+    "DETENER": ("detente", "deten", "detener", "para", "alto", "stop", "deten la excavadora"),
+    "DETENER_TODO": ("deten todo", "detener todo"),
+}
+
+
+def _groq_alias(transcript: str, catalog: list[dict]) -> str | None:
+    text = unicodedata.normalize("NFD", transcript.strip().lower())
+    text = "".join(c for c in text if unicodedata.category(c) != "Mn")
+    if "?" in text or "¿" in text:
+        return None
+    text = re.sub(r"\s+", " ", text).strip(" .!¡")
+    text = re.sub(r"^por favor,? ", "", text)
+    text = re.sub(r",? por favor$", "", text)
+    matches = []
+    for command in catalog:
+        if not command.get("activo"):
+            continue
+        name = str(command.get("nombre", ""))
+        canonical = re.sub(r"[ -]+", "_", name.strip().upper())
+        if text in _GROQ_ALIASES.get(canonical, ()):
+            matches.append(name)
+    return matches[0] if len(matches) == 1 else None
+
+
 def _groq(audio: bytes, mime_type: str, filename: str, catalog: list[dict],
           api_key: str, stt_model: str, chat_model: str) -> dict:
     from groq import Groq
@@ -100,18 +137,9 @@ def _groq(audio: bytes, mime_type: str, filename: str, catalog: list[dict],
         response_format="json",
     )
     transcript = str(getattr(transcription, "text", "") or "").strip()
-    completion = client.chat.completions.create(
-        model=chat_model,
-        messages=[
-            {"role": "system", "content": _prompt(catalog) + " Devuelve JSON."},
-            {"role": "user", "content": transcript},
-        ],
-        response_format={"type": "json_object"},
-        temperature=0,
-    )
-    result = _json_object(completion.choices[0].message.content or "")
-    result["transcripcion"] = transcript
-    return result
+    # Un vocabulario cerrado evita inferencias de movimiento y ahorra una llamada LLM.
+    # Las expresiones fuera del catálogo explícito se rechazan, no se adivinan.
+    return {"transcripcion": transcript, "comando": _groq_alias(transcript, catalog)}
 
 
 def interpret_audio(audio: bytes, mime_type: str, filename: str, provider: str,

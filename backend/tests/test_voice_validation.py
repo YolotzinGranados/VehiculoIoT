@@ -89,3 +89,30 @@ def test_gemini_invalid_response(monkeypatch):
     with pytest.raises(voice.GeminiVoiceError) as error:
         voice.interpret_audio(b"audio", "audio/webm", "voice.webm", "gemini", [], settings)
     assert error.value.codigo == "GEMINI_RESPUESTA"
+
+
+@pytest.mark.parametrize("phrase, expected", [
+    ("Avanza.", "AVANZAR"),
+    ("Por favor, avanza hacia adelante.", "AVANZAR"),
+    ("retrocede hacia atrás", "RETROCEDER"),
+    ("Gira para la izquierda", "GIRAR_IZQUIERDA"),
+    ("levanta el brazo", "SUBIR_BRAZO"),
+    ("abre la pala", "ABRIR_PALA"),
+    ("detente", "DETENER"),
+    ("no avances", None),
+    ("avanza y retrocede", None),
+    ("¿avanza?", None),
+    ("avanza si puedes", None),
+    ("avanza, gira", None),
+    ("enciende las luces", None),
+    ("", None),
+])
+def test_groq_controlled_aliases(phrase, expected):
+    catalog = [{"nombre": n, "activo": True} for n in voice._GROQ_ALIASES]
+    assert voice._groq_alias(phrase, catalog) == expected
+
+
+def test_groq_alias_requires_active_catalog():
+    assert voice._groq_alias("avanza", [{"nombre": "AVANZAR", "activo": False}]) is None
+    assert voice._groq_alias("avanza", []) is None
+    assert voice._groq_alias("avanza", [{"nombre": "AVANZAR", "activo": True}] * 2) is None

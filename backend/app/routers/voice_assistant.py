@@ -276,10 +276,17 @@ async def interpretar_voz(
 
     transcript = str(proposal.get("transcripcion") or "").strip()
     command_name = proposal.get("comando")
-    if not isinstance(command_name, str) or not _es_orden_unica_afirmativa(transcript):
+    if not transcript:
+        return VoiceInterpretOut(valido=False, mensaje="No se detectó voz en el audio. Revisa el micrófono.")
+    if not _es_orden_unica_afirmativa(transcript):
         return VoiceInterpretOut(
             valido=False, transcripcion=transcript,
             mensaje="No se identificó una única orden afirmativa. Inténtalo de nuevo.",
+        )
+    if not isinstance(command_name, str):
+        return VoiceInterpretOut(
+            valido=False, transcripcion=transcript,
+            mensaje="Se detectó voz, pero no una orden reconocida del catálogo. Prueba una instrucción breve.",
         )
 
     command = next((c for c in active if _normal(c["nombre"]) == _normal(command_name)), None)

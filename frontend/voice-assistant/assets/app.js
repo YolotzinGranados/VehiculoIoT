@@ -3,7 +3,7 @@ const VEHICLE_ID = 1;
 const $ = (id) => document.getElementById(id);
 let token = null, socket = null, commands = [], stopCommand = null;
 let mediaRecorder = null, mediaStream = null, chunks = [], startedAt = 0, timer = null;
-let proposal = null, ready = false, busy = false, discardRecording = false;
+let proposal = null, ready = false, busy = false, discardRecording = false, interpreting = false;
 
 function status(text, detail = "", ok = false) {
   $("statusText").textContent = text;
@@ -142,6 +142,9 @@ $("stopButton").addEventListener("click", () => {
 });
 $("recordButton").addEventListener("click", async () => {
   if (mediaRecorder?.state === "recording") { mediaRecorder.stop(); return; }
+  if (interpreting) return;
+  proposal = null;
+  $("proposal").hidden = true;
   try {
     mediaStream = await navigator.mediaDevices.getUserMedia({audio:true});
     chunks = [];
@@ -172,6 +175,10 @@ async function submitAudio() {
     $("recordStatus").textContent = "Grabación cancelada; no se envió audio.";
     return;
   }
+  interpreting = true;
+  proposal = null;
+  $("proposal").hidden = true;
+  const recordingToken = token;
   $("recordStatus").textContent = "Interpretando audio…";
   try {
     const mime = mediaRecorder.mimeType || "audio/webm";
@@ -183,7 +190,11 @@ async function submitAudio() {
     form.append("provider", $("provider").value);
     form.append("duration_ms", String(Math.max(1,duration)));
     const result = await api("/voice/interpret", {method:"POST", body:form});
-    if (!result.valido) throw new Error(result.mensaje || "No se reconoció una orden válida.");
+    if (!recordingToken || recordingToken !== token || !ready) return;
+    if (!result.valido) {
+      const heard = result.transcripcion ? ` Escuché: «${result.transcripcion}».` : "";
+      throw new Error((result.mensaje || "No se reconoció una orden válida.") + heard);
+    }
     proposal = result;
     $("transcript").textContent = result.transcripcion;
     $("proposalCommand").textContent = result.comando;
@@ -192,6 +203,8 @@ async function submitAudio() {
   } catch (e) {
     $("recordStatus").textContent = e.message;
     $("proposal").hidden = true;
+  } finally {
+    interpreting = false;
   }
 }
 $("cancelRecordButton").addEventListener("click", () => {
