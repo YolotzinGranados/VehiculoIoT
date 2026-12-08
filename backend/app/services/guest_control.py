@@ -97,6 +97,10 @@ class GuestControlLease:
                 "websocket": f"/invitado/ws/vehiculos/{int(vehicle_id)}",
             }
 
+    def validate_token(self, token: str, require_attached: bool = False) -> dict:
+        claims = self._decode(token)
+        return self.validate(token, int(claims["vehicle_id"]), require_attached)
+
     def validate(self, token: str, vehicle_id: int, require_attached: bool = False) -> dict:
         claims = self._decode(token)
         with self._lock:
