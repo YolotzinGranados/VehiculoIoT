@@ -1,1 +1,4 @@
--r requirements.txt\npytest>=8.0\nhttpx>=0.27\nwebsockets>=12.0
+-r requirements.txt
+pytest>=8.0
+httpx>=0.27
+websockets>=12.0
