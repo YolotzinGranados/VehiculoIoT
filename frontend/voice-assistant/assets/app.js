@@ -122,10 +122,12 @@ async function submitAudio() {
   $("recordButton").textContent = "Iniciar grabación";
   $("recordStatus").textContent = "Interpretando audio…";
   try {
-    const blob = new Blob(chunks, {type:mediaRecorder.mimeType || "audio/webm"});
+    const mime = mediaRecorder.mimeType || "audio/webm";
+    const blob = new Blob(chunks, {type:mime});
     if (blob.size > 2_000_000) throw new Error("El audio supera 2 MB.");
+    const extension = mime.includes("mp4") ? "m4a" : mime.includes("ogg") ? "ogg" : "webm";
     const form = new FormData();
-    form.append("audio", blob, "orden.webm");
+    form.append("audio", blob, `orden.${extension}`);
     form.append("provider", $("provider").value);
     form.append("duration_ms", String(Math.max(1,duration)));
     const result = await api("/voice/interpret", {method:"POST", body:form});
