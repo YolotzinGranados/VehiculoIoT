@@ -9,7 +9,7 @@ let voiceSession = false, requestingMic = false, recordingSessionToken = null;
 let proposalExecutable = false;
 let pendingTest = null;
 let deviceEpoch = 0;
-let bukiMode = "off", recognizer = null, listenEpoch = 0, captureEpoch = 0;
+let solMode = "off", recognizer = null, listenEpoch = 0, captureEpoch = 0;
 let recognitionRestart = null, restartCount = 0, approvedClip = false;
 let recognitionFinalSeen = false, requestAbort = null;
 let groqRequests = 0;
@@ -40,21 +40,21 @@ function resetVoiceDiagnostics() {
 function localPhrase(text) {
   return String(text || "").normalize("NFD").replace(/[\u0300-\u036f]/g,"").toLowerCase().replace(/[^a-z0-9\s]/g," ").replace(/\s+/g," ").trim();
 }
-function bukiIntent(text, mode) {
+function solIntent(text, mode) {
   const phrase = localPhrase(text);
-  if (/(^| )gracias buki( |$)/.test(phrase)) return "sleep";
-  if (mode === "waiting" && phrase === "buki") return "wake";
-  if (mode === "active" && phrase && !/(^| )buki( |$)/.test(phrase)) return "command";
+  if (/(^| )gracias sol( |$)/.test(phrase)) return "sleep";
+  if (mode === "waiting" && (phrase === "sol" || phrase === "hola sol")) return "wake";
+  if (mode === "active" && phrase && !/(^| )sol( |$)/.test(phrase)) return "command";
   return "ignore";
 }
-function setBukiMode(mode, detail) {
-  bukiMode = mode;
-  $("bukiState").textContent = mode === "active" ? "Activo" : mode === "waiting" ? "En espera" : "Micrófono apagado";
-  $("bukiState").dataset.state = mode === "active" ? "ok" : "";
-  recordLabel(mode === "off" ? "Habilitar Buki" : "Apagar micrófono");
+function setSolMode(mode, detail) {
+  solMode = mode;
+  $("solState").textContent = mode === "active" ? "Activo" : mode === "waiting" ? "En espera" : "Micrófono apagado";
+  $("solState").dataset.state = mode === "active" ? "ok" : "";
+  recordLabel(mode === "off" ? "Habilitar Sol" : "Apagar micrófono");
   if (detail) $("recordStatus").textContent = detail;
 }
-function clearBukiProposal() {
+function clearSolProposal() {
   proposal = null; proposalExecutable = false; showProposal(false);
 }
 function discardClip() {
@@ -62,30 +62,30 @@ function discardClip() {
   clearTimeout(timer);
   if (mediaRecorder?.state === "recording") mediaRecorder.stop();
 }
-function sleepBuki() {
+function sleepSol() {
   captureEpoch++;
   requestAbort?.abort();
-  discardClip(); clearBukiProposal();
-  setBukiMode("waiting", "En espera · Di «Buki» para comenzar.");
+  discardClip(); clearSolProposal();
+  setSolMode("waiting", "En espera · Di «Sol» o «Hola Sol» para comenzar.");
   refreshVoiceControls();
 }
-function stopBuki(detail = "Micrófono apagado.") {
+function stopSol(detail = "Micrófono apagado.") {
   listenEpoch++; captureEpoch++;
   clearTimeout(recognitionRestart);
   requestAbort?.abort();
-  discardClip(); clearBukiProposal();
+  discardClip(); clearSolProposal();
   const old = recognizer; recognizer = null;
   if (old) { try { old.abort(); } catch {} }
   mediaStream?.getTracks().forEach(t => t.stop()); mediaStream = null;
   stopWave();
   diag("diagEngine","Detenido"); diag("diagAudio","Inactivo"); diag("diagSpeech","Inactiva"); diag("diagLevel","—");
   clearLocalText(); $("diagConsent").checked = false;
-  setBukiMode("off", detail);
+  setSolMode("off", detail);
   refreshVoiceControls();
 }
-function beginBukiClip() {
-  if (bukiMode !== "active" || !voiceAvailable() || interpreting || pendingTest || document.hidden || !mediaStream || mediaRecorder?.state === "recording" || mediaRecorder?.state === "inactive") return;
-  clearBukiProposal();
+function beginSolClip() {
+  if (solMode !== "active" || !voiceAvailable() || interpreting || pendingTest || document.hidden || !mediaStream || mediaRecorder?.state === "recording" || mediaRecorder?.state === "inactive") return;
+  clearSolProposal();
   approvedClip = false; discardRecording = false;
   const clipEpoch = captureEpoch, clipToken = token;
   const recorder = new MediaRecorder(mediaStream);
@@ -95,7 +95,7 @@ function beginBukiClip() {
   recorder.onstop = () => {
     const blob = new Blob(chunks, {type:recorder.mimeType || "audio/webm"});
     const duration = Math.min(8000, Date.now()-startedAt);
-    const allowed = approvedClip && !discardRecording && clipEpoch === captureEpoch && bukiMode === "active";
+    const allowed = approvedClip && !discardRecording && clipEpoch === captureEpoch && solMode === "active";
     mediaRecorder = null; chunks = []; approvedClip = false;
     if (allowed) void submitAudio(blob, duration, clipToken, clipEpoch);
     else refreshVoiceControls();
@@ -105,12 +105,12 @@ function beginBukiClip() {
   $("recordStatus").textContent = "Escuchando instrucción…";
   timer = setTimeout(() => { discardClip(); $("recordStatus").textContent = "Instrucción demasiado larga; vuelve a hablar."; }, 8000);
 }
-async function enableBuki() {
+async function enableSol() {
   if (!voiceAvailable() || requestingMic || document.hidden) return;
   const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
   if (!SR || !("processLocally" in SR.prototype) || typeof SR.available !== "function" || typeof SR.install !== "function") {
     diag("diagEngine","No compatible");
-    setBukiMode("off", "Este navegador no admite reconocimiento local. Usa un navegador compatible; no se enviará audio remoto.");
+    setSolMode("off", "Este navegador no admite reconocimiento local. Usa un navegador compatible; no se enviará audio remoto.");
     return;
   }
   const epoch = ++listenEpoch, expectedToken = token;
@@ -148,17 +148,17 @@ async function enableBuki() {
       if (!current()) return;
       recognitionFinalSeen = false;
       diag("diagSpeech","Detectada"); diagEvent("Inicio de voz");
-      try { beginBukiClip(); } catch { stopBuki("No se pudo iniciar la captura local."); }
+      try { beginSolClip(); } catch { stopSol("No se pudo iniciar la captura local."); }
     };
     sr.onresult = e => {
       if (!current()) return;
       for (let i=e.resultIndex;i<e.results.length;i++) {
         if (!e.results[i].isFinal) continue;
         recognitionFinalSeen = true; restartCount = 0;
-        const intent = bukiIntent(e.results[i][0].transcript, bukiMode);
+        const intent = solIntent(e.results[i][0].transcript, solMode);
         localResultDiagnostic(e.results[i],intent); diagEvent("Resultado local final: " + intent);
-        if (intent === "sleep") { sleepBuki(); continue; }
-        if (intent === "wake") { captureEpoch++; setBukiMode("active","Buki activo · Di una instrucción."); continue; }
+        if (intent === "sleep") { sleepSol(); continue; }
+        if (intent === "wake") { captureEpoch++; setSolMode("active","Sol activo · Di una instrucción."); continue; }
         if (mediaRecorder?.state === "recording") {
           clearTimeout(timer);
           approvedClip = intent === "command" && !interpreting && !pendingTest;
@@ -171,23 +171,23 @@ async function enableBuki() {
       if (!current()) return;
       diagEvent("Error del motor: " + e.error);
       if (e.error === "no-speech") { discardClip(); return; }
-      stopBuki("Reconocimiento local detenido: " + e.error + ". Habilita Buki nuevamente.");
+      stopSol("Reconocimiento local detenido: " + e.error + ". Habilita Sol nuevamente.");
     };
     sr.onend = () => {
       if (!current()) return;
       diag("diagEngine","Interrumpido"); diagEvent("Motor finalizado");
       if (!recognitionFinalSeen) discardClip();
-      if (++restartCount > 5) { stopBuki("El reconocimiento local se interrumpió. Habilita Buki nuevamente."); return; }
+      if (++restartCount > 5) { stopSol("El reconocimiento local se interrumpió. Habilita Sol nuevamente."); return; }
       recognitionRestart = setTimeout(() => {
         if (!current()) return;
         diag("diagRestarts", Number($("diagRestarts").textContent || 0)+1); diagEvent("Reinicio local");
-        try { sr.start(); } catch { stopBuki("No se pudo reanudar el reconocimiento local."); }
+        try { sr.start(); } catch { stopSol("No se pudo reanudar el reconocimiento local."); }
       }, 300);
     };
-    setBukiMode("waiting","En espera · Di «Buki» para comenzar.");
+    setSolMode("waiting","En espera · Di «Sol» o «Hola Sol» para comenzar.");
     startWave(stream);
     sr.start();
-  } catch (e) { if (epoch === listenEpoch) stopBuki("No se pudo habilitar Buki: " + e.message); }
+  } catch (e) { if (epoch === listenEpoch) stopSol("No se pudo habilitar Sol: " + e.message); }
   finally { requestingMic = false; refreshVoiceControls(); }
 }
 const movementHistory = [];
@@ -384,14 +384,14 @@ function voiceAvailable() {
   return voiceSession && !!token && socket?.readyState === WebSocket.OPEN;
 }
 function refreshVoiceControls() {
-  $("recordButton").disabled = !voiceAvailable() || (requestingMic && bukiMode === "off");
+  $("recordButton").disabled = !voiceAvailable() || (requestingMic && solMode === "off");
   $("confirmButton").hidden = !(proposalExecutable && ready);
   $("confirmButton").disabled = !voiceAvailable() || busy || !!pendingTest || !proposal || !proposalExecutable || !ready;
   $("confirmButton").textContent = "Confirmar y ejecutar";
   $("rejectButton").textContent = proposalExecutable && ready ? "Descartar" : "Cerrar propuesta";
 }
 function revokeVoiceSession() {
-  stopBuki();
+  stopSol();
   if (pendingTest) {
     clearTimeout(pendingTest.timer);
     pendingTest = null;
@@ -419,7 +419,7 @@ async function startSession() {
   const disconnectButton = $("disconnectButton");
   connectButton.disabled = true;
   connectButton.textContent = "Conectando…";
-  status("Solicitando sesión temporal", "No se activará el micrófono hasta que habilites Buki.");
+  status("Solicitando sesión temporal", "No se activará el micrófono hasta que habilites Sol.");
   try {
     const session = await api("/invitado/sesion-control", {
       method:"POST", headers:{"Content-Type":"application/json"},
@@ -545,11 +545,11 @@ $("stopButton").addEventListener("click", () => {
 $("diagConsent").addEventListener("change", clearLocalText);
 $("diagClear").addEventListener("click", clearLocalText);
 $("recordButton").addEventListener("click", () => {
-  if (bukiMode !== "off") stopBuki();
-  else void enableBuki();
+  if (solMode !== "off") stopSol();
+  else void enableSol();
 });
 async function submitAudio(blob, duration, recordingToken, clipEpoch) {
-  if (bukiMode !== "active" || clipEpoch !== captureEpoch || !voiceAvailable() || recordingToken !== token || document.hidden || interpreting || pendingTest) return;
+  if (solMode !== "active" || clipEpoch !== captureEpoch || !voiceAvailable() || recordingToken !== token || document.hidden || interpreting || pendingTest) return;
   const abort = new AbortController(); requestAbort = abort;
   interpreting = true;
   proposal = null;
@@ -570,7 +570,7 @@ async function submitAudio(blob, duration, recordingToken, clipEpoch) {
     form.append("duration_ms", String(Math.max(1,duration)));
     groqRequests++; diag("diagGroq",groqRequests);
     const result = await api("/voice/interpret", {method:"POST", body:form, signal:abort.signal});
-    if (abort.signal.aborted || clipEpoch !== captureEpoch || bukiMode !== "active" || !recordingToken || recordingToken !== token || !voiceAvailable()) {
+    if (abort.signal.aborted || clipEpoch !== captureEpoch || solMode !== "active" || !recordingToken || recordingToken !== token || !voiceAvailable()) {
       serviceState("aiState", "Sin verificar");
       return;
     }
@@ -652,7 +652,7 @@ document.addEventListener("visibilitychange", () => {
   if (document.hidden) {
     proposalExecutable = false;
     deviceEpoch++;
-    stopBuki("Micrófono apagado al ocultar la página.");
+    stopSol("Micrófono apagado al ocultar la página.");
     refreshVoiceControls();
   }
 });
