@@ -9,6 +9,71 @@ let voiceSession = false, requestingMic = false, recordingSessionToken = null;
 let proposalExecutable = false;
 let pendingTest = null;
 let deviceEpoch = 0;
+const movementHistory = [];
+const seenMovementIds = new Set();
+
+function movementRecord(message) {
+  if (!message || message.id_vehiculo !== VEHICLE_ID) return null;
+  if (message.tipo !== "movimiento" && message.tipo !== "movimiento_prueba") return null;
+  if (message.tipo === "movimiento_prueba" && message.simulacion !== true) return null;
+  if (typeof message.event_id !== "string" || !message.event_id.trim()
+      || typeof message.comando !== "string" || !message.comando.trim()
+      || !Number.isInteger(message.codigo) || !Number.isInteger(message.id_comando)) return null;
+  if (seenMovementIds.has(message.event_id)) return null;
+  seenMovementIds.add(message.event_id);
+  const record = {
+    id:message.event_id, command:message.comando, code:message.codigo,
+    commandId:message.id_comando, origin:typeof message.origen === "string" ? message.origen : "No indicado",
+    simulated:message.tipo === "movimiento_prueba", timestamp:message.marca_temporal
+  };
+  movementHistory.unshift(record);
+  if (movementHistory.length > 10) movementHistory.pop();
+  return record;
+}
+function movementDate(value) {
+  const date = typeof value === "string" && /(?:Z|[+-]\d{2}:\d{2})$/i.test(value) ? new Date(value) : null;
+  if (!date || !Number.isFinite(date.getTime())) return {day:"—", time:"—"};
+  return {day:date.toLocaleDateString("es-MX"), time:date.toLocaleTimeString("es-MX",{hour12:false})};
+}
+function renderMovementHistory() {
+  const latest = movementHistory[0];
+  $("historyCount").textContent = movementHistory.length + " / 10";
+  $("latestSymbol").textContent = latest ? commandSymbol(latest.command) : "—";
+  $("latestCommand").textContent = latest ? latest.command.replaceAll("_"," ") : "Sin movimientos";
+  $("latestMeta").textContent = latest ? "Código " + latest.code + " · ID " + latest.commandId + " · " + latest.origin : "Esperando un evento WSS.";
+  $("latestKind").hidden = !latest;
+  $("latestKind").textContent = latest ? (latest.simulated ? "Prueba WSS · Sin movimiento físico" : "Evento de movimiento · Sin confirmación física") : "";
+  $("latestKind").dataset.kind = latest?.simulated ? "test" : "physical";
+  const stamp = movementDate(latest?.timestamp);
+  $("latestDate").textContent = stamp.day;
+  $("latestTime").textContent = stamp.time;
+  const body = $("movementHistory");
+  body.replaceChildren();
+  if (!latest) {
+    const row = document.createElement("tr"), cell = document.createElement("td");
+    cell.colSpan = 4; cell.className = "history-empty";
+    cell.textContent = "Sin eventos de movimiento en esta sesión.";
+    row.append(cell); body.append(row); return;
+  }
+  movementHistory.forEach((item, index) => {
+    const row = document.createElement("tr");
+    const number = document.createElement("td"); number.textContent = String(index + 1);
+    const name = document.createElement("td");
+    const label = document.createElement("strong"); label.textContent = item.command.replaceAll("_"," ");
+    const kind = document.createElement("small"); kind.className = "event-kind";
+    kind.dataset.kind = item.simulated ? "test" : "physical";
+    kind.textContent = item.simulated ? "Prueba" : "Evento físico";
+    name.append(label, kind);
+    const code = document.createElement("td"); code.textContent = String(item.code);
+    const time = document.createElement("td"), when = movementDate(item.timestamp);
+    time.textContent = when.time;
+    const day = document.createElement("small"); day.textContent = when.day; time.append(day);
+    row.append(number, name, code, time); body.append(row);
+  });
+}
+function resetMovementHistory() {
+  movementHistory.length = 0; seenMovementIds.clear(); renderMovementHistory();
+}
 function logActivity(kind, message) {
   const item = document.createElement("li");
   item.textContent = new Date().toLocaleTimeString("es-MX") + " · " + kind + " · " + message;
@@ -19,6 +84,10 @@ function logActivity(kind, message) {
 function serviceState(id, text, state = "") {
   $(id).textContent = text;
   $(id).dataset.state = state;
+  if (id === "wsState") {
+    $("monitorWsState").textContent = "WSS · " + text;
+    $("monitorWsState").dataset.state = state;
+  }
 }
 function showProposal(visible) {
   $("proposal").hidden = !visible;
@@ -156,7 +225,6 @@ function revokeVoiceSession() {
 }
 function controlsEnabled(value) {
   ready = value;
-  document.querySelectorAll("#commandGrid button").forEach(b => b.disabled = !value || busy);
   $("stopButton").disabled = !value || !stopCommand;
   if (!value) { proposalExecutable = false; deviceEpoch++; }
   refreshVoiceControls();
@@ -174,6 +242,7 @@ async function startSession() {
       body:JSON.stringify({id_vehiculo:VEHICLE_ID})
     });
     token = session.access_token;
+    resetMovementHistory();
     socket = new WebSocket("wss://44.196.22.143:8000" + session.websocket, ["guest-control", token]);
     socket.onopen = async () => {
       serviceState("wsState", "Conectado", "ok");
@@ -185,7 +254,7 @@ async function startSession() {
       try {
         commands = (await api(`/invitado/vehiculos/${VEHICLE_ID}/comandos`)).filter(c => c.activo);
         stopCommand = commands.find(c => ["DETENER", "DETENER_TODO"].includes(c.nombre.trim().toUpperCase())) || null;
-        renderCommands();
+        refreshStopControl();
         if (socket === currentSocket && token === currentToken && socket?.readyState === WebSocket.OPEN && $("wsState").textContent === "Conectado") {
           voiceSession = true;
           refreshVoiceControls();
@@ -195,7 +264,9 @@ async function startSession() {
     };
     socket.onmessage = (event) => {
       let message; try { message = JSON.parse(event.data); } catch { return; }
+      if (!message || typeof message !== "object") return;
       if (message.id_vehiculo != null && message.id_vehiculo !== VEHICLE_ID) return;
+      if (movementRecord(message)) renderMovementHistory();
       logActivity("WSS", String(message.tipo || "Evento recibido"));
       if (message.tipo === "movimiento_prueba" || message.tipo === "error_prueba_voz") {
         logActivity("WSS", JSON.stringify(message));
@@ -259,22 +330,7 @@ $("disconnectButton").addEventListener("click", () => {
   controlsEnabled(false);
   if (socket && socket.readyState < WebSocket.CLOSING) socket.close(1000, "Sesión cerrada por el usuario");
 });
-function renderCommands() {
-  const grid = $("commandGrid"); grid.replaceChildren();
-  for (const command of commands) {
-    if (command.id_comando === stopCommand?.id_comando) continue;
-    const button = document.createElement("button");
-    const symbol = document.createElement("span");
-    symbol.className = "command-symbol";
-    symbol.setAttribute("aria-hidden", "true");
-    symbol.textContent = commandSymbol(command.nombre);
-    const label = document.createElement("span");
-    label.textContent = command.nombre.replaceAll("_", " ");
-    button.append(symbol, label);
-    button.disabled = !ready || busy;
-    button.addEventListener("click", () => sendCommand(command));
-    grid.append(button);
-  }
+function refreshStopControl() {
   $("stopButton").disabled = !ready || !stopCommand;
 }
 async function sendCommand(command, isStop = false) {
@@ -294,7 +350,7 @@ async function sendCommand(command, isStop = false) {
   } catch (e) {
     status("No se pudo enviar la orden", e.message);
   } finally {
-    if (!isStop) { busy = false; controlsEnabled(ready); renderCommands(); }
+    if (!isStop) { busy = false; controlsEnabled(ready); refreshStopControl(); }
   }
 }
 $("stopButton").addEventListener("click", () => {
