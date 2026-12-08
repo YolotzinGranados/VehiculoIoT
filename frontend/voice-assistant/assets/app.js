@@ -113,7 +113,7 @@ async function api(path, options = {}) {
   if (!response.ok) {
     const message = data?.error?.mensaje || data?.detail || `HTTP ${response.status}`;
     const code = data?.error?.codigo;
-    throw new Error(path === "/voice/interpret" && typeof code === "string" && code.startsWith("GEMINI_") ? `${message} [${code}]` : message);
+    throw new Error(path === "/voice/interpret" && typeof code === "string" && (code.startsWith("GEMINI_") || code.startsWith("GROQ_")) ? `${message} [${code}]` : message);
   }
   return data;
 }
@@ -372,8 +372,10 @@ async function submitAudio() {
     $("proposalCommand").textContent = result.comando;
     $("proposalCode").textContent = result.codigo ?? "No disponible";
     $("proposalJson").textContent = JSON.stringify(result, null, 2);
+    const isToggle = ["LUCES", "MUTE", "VELOCIDAD", "ENCENDIDO"].includes(String(result.comando).trim().toUpperCase());
+    $("toggleWarning").hidden = !isToggle;
     showProposal(true);
-    $("recordStatus").textContent = proposalExecutable ? "Propuesta pendiente de confirmación." : "Propuesta de prueba: ejecución bloqueada. Graba de nuevo con la placa conectada para mover.";
+    $("recordStatus").textContent = proposalExecutable ? (isToggle ? "Confirma únicamente si deseas alternar el estado." : "Propuesta pendiente de confirmación.") : "Propuesta de prueba: ejecución bloqueada. Graba de nuevo con la placa conectada para mover.";
     refreshVoiceControls();
   } catch (e) {
     $("recordStatus").textContent = e.message;

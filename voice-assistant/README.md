@@ -38,7 +38,7 @@ backend/.env.example
 - Solo se exponen comandos activos cuyo nombre esté reconocido por el firmware.
 - Botones manuales envían comandos al backend por REST.
 - Gemini o Groq interpretan el audio y devuelven una propuesta. La voz nunca mueve el vehículo sin confirmación del usuario.
-- La interpretación por voz no ejecuta botones de estado alternante (luces, mute, velocidad o encendido), porque el firmware no informa su estado actual; esos controles se manejan manualmente. Los movimientos físicos de dirección y pala sí pueden proponerse por voz.
+- La voz permite proponer LUCES, MUTE, VELOCIDAD y ENCENDIDO como alternancias con estado desconocido, mediante vocabulario explícito y advertencia antes de confirmar. No promete encender/apagar ni aumentar/disminuir. Los movimientos físicos de dirección y pala también requieren confirmación.
 - DETENER tiene un botón dedicado y se envía directamente por REST, sin pasar por la IA. La compuerta del servidor lo coloca por delante de movimientos pendientes; la orden en curso termina primero.
 - Grabación desde micrófono: máximo 8 segundos y 2 MB en la interfaz.
 
@@ -167,3 +167,7 @@ El frontend independiente utiliza una copia de los tokens de CONTROL (azul profu
 - Diagnóstico API basado en la última respuesta HTTP y su latencia hasta cabeceras; WSS indica el socket del navegador, no ejecución física. RDS queda Sin verificar. IA refleja el último resultado. Consola local de hasta 40 eventos sin tokens ni audio; no persiste datos.
 - La propuesta muestra código y JSON recibidos; no se inventan códigos. No se alteran las rutas, permisos, catálogo ni confirmación manual.
 - Validación visual sugerida: escritorio, móvil 320–800 px, teclado, contraste, micrófono permitido/denegado y grabación cancelada; sin conectar hardware para la revisión visual. El control real sigue dependiendo del backend y la placa según el contrato existente.
+
+## Reconocimiento de los 13 comandos del vehículo 1
+
+Ambos proveedores deben coincidir con una frase completa del vocabulario autorizado y el catálogo activo. Groq usa Whisper con contexto técnico, verbose_json y umbrales iniciales de calidad (no_speech_prob >= 0.6 o avg_logprob < -1.0); estos no son una garantía de detección de silencio y requieren calibración real. Repeticiones idénticas separadas por puntuación se resuelven como una propuesta; palabras adicionales o acciones distintas se rechazan. No se almacenan audios. Groq utiliza timeout de 30 s y sin reintentos automáticos. Los errores de proveedor se muestran sin credenciales. La prueba de voz sin placa no habilita ejecución física.
