@@ -10,7 +10,7 @@ from fastapi import APIRouter, Depends, File, Form, Header, Request, UploadFile,
 from fastapi.concurrency import run_in_threadpool
 
 from app.core.config import get_settings
-from app.core.dependencies import crear_estado_service, get_comando_service, get_db, get_movimiento_service, get_ws_manager
+from app.core.dependencies import crear_estado_service, get_comando_service, get_db, get_demo_runner, get_movimiento_service, get_ws_manager
 from app.core.exceptions import ConflictError, ForbiddenError, ServiceUnavailableError, UnauthorizedError
 from app.models.voice import GuestControlSessionIn, GuestMovementIn, VoiceInterpretOut
 from app.repositories.auth_repository import AuthRepository
@@ -51,8 +51,11 @@ async def crear_sesion_control(
     datos: GuestControlSessionIn,
     request: Request,
     db=Depends(get_db),
+    runner=Depends(get_demo_runner),
 ):
     _assert_guest_vehicle(db, datos.id_vehiculo)
+    if runner.activa(datos.id_vehiculo):
+        raise ConflictError("El vehículo tiene una DEMO en ejecución; espera a que termine antes de abrir el asistente.")
     manager = request.app.state.ws_manager
     if manager.total_clientes_globales() > 0:
         raise ConflictError("Hay otra sesión conectada a la placa. Cierra ese control antes de iniciar el asistente.")
@@ -90,7 +93,7 @@ async def movimiento_invitado(
     datos: GuestMovementIn,
     request: Request,
     authorization: str | None = Header(default=None, alias="Authorization"),
-    db=__import__("fastapi").Depends(get_db),
+    db=Depends(get_db),
     servicio=Depends(get_movimiento_service),
     manager: WebSocketManager = Depends(get_ws_manager),
 ):
@@ -121,7 +124,7 @@ async def interpretar_voz(
     duration_ms: int = Form(..., ge=1, le=8000),
     authorization: str | None = Header(default=None, alias="Authorization"),
     db=__import__("fastapi").Depends(get_db),
-    servicio=__import__("fastapi").Depends(get_comando_service),
+    servicio=Depends(get_comando_service),
 ):
     token = _token_from_header(authorization)
     claims = request.app.state.guest_control.validate_token(token, require_attached=True)
