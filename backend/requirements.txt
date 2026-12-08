@@ -3,3 +3,6 @@ uvicorn[standard]>=0.30
 mysql-connector-python>=9.0
 pydantic-settings>=2.4
 email-validator>=2.2
+google-genai>=1.0
+groq>=0.11
+python-multipart>=0.0.9

@@ -1,0 +1,43 @@
+name: Backend tests
+
+on:
+  push:
+    branches:
+      - main
+      - feature/voice-assistant-guest-control
+    paths:
+      - "backend/**"
+      - "frontend/voice-assistant/**"
+      - ".github/workflows/backend-tests.yml"
+  pull_request:
+    paths:
+      - "backend/**"
+      - "frontend/voice-assistant/**"
+      - ".github/workflows/backend-tests.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: backend
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: backend/requirements-dev.txt
+      - name: Install dependencies
+        run: python -m pip install -r requirements-dev.txt
+      - name: Run backend tests
+        run: timeout 180s python -m pytest -vv -s
+      - name: Check voice assistant JavaScript
+        run: node --check ../frontend/voice-assistant/assets/app.js
+      - name: Compile backend
+        run: python -m compileall -q app scripts tests

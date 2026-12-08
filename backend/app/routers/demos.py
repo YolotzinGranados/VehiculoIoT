@@ -1,6 +1,6 @@
 from typing import List
 
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, Request
 from fastapi.concurrency import run_in_threadpool
 
 from app.core.dependencies import get_db, get_demo_runner, get_demo_service, get_ws_manager
@@ -174,6 +174,7 @@ def eliminar_movimiento(id_vehiculo: IdVehiculo, id_demo: IdDemo, id_demo_movimi
 async def iniciar_demo(
     id_vehiculo: IdVehiculo,
     id_demo: IdDemo,
+    request: Request,
     identidad=Depends(requiere_vehiculo),
     db=Depends(get_db),
     servicio: DemoService = Depends(get_demo_service),
@@ -183,12 +184,17 @@ async def iniciar_demo(
     if (not isinstance(identidad, str) and "user" in identidad.roles
             and not AuthRepository(db).can_access_demo(identidad.id_usuario, id_vehiculo, id_demo)):
         raise ForbiddenError("Esta DEMO no está asignada a tu cuenta.")
+    if request.app.state.guest_control.is_active():
+        raise ConflictError("La placa está reservada por una sesión temporal del asistente")
     if not manager.listo_para_vehiculo(id_vehiculo):
         raise ConflictError(
             "El ESP8266 todavía no está conectado y configurado para este vehículo. "
             "Pulsa Conectar y espera la confirmación."
         )
     preparacion = await run_in_threadpool(servicio.preparar_ejecucion, id_vehiculo, id_demo)
+    # Revalidar tras la consulta asíncrona evita una carrera con la reserva del asistente.
+    if request.app.state.guest_control.is_active():
+        raise ConflictError("La placa fue reservada por una sesión temporal del asistente")
     ejecucion = runner.iniciar(id_vehiculo, preparacion)  # 409 si ya hay una DEMO en este vehículo
     return {
         "mensaje": "DEMO aceptada: sigue su avance por WebSocket",

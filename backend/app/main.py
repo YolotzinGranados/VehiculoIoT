@@ -14,7 +14,10 @@ from app.core.exceptions import AppError
 from app.core.stored_procedures import StoredProcedureExecutor
 from app.models.common import ErrorValidacionResponse
 from app.routers import admin, auth, comandos, demos, estado, historial, invitado, vehiculos
+from app.routers import voice_assistant
 from app.services.demo_runner import DemoRunner
+from app.services.guest_control import GuestControlLease
+from app.services.guest_command_gate import GuestCommandGate
 from app.websocket import router as websocket_router
 from app.websocket.websocket_manager import WebSocketManager
 
@@ -40,6 +43,9 @@ async def lifespan(app: FastAPI):
     app.state.db = db
     app.state.executor = sp
     app.state.ws_manager = manager
+    secret = settings.auth_secret_key.get_secret_value() if settings.auth_secret_key else ""
+    app.state.guest_control = GuestControlLease(secret, settings.guest_control_ttl_seconds)
+    app.state.guest_command_gate = GuestCommandGate()
     app.state.demo_runner = DemoRunner(db, sp, manager)
     yield
     await app.state.demo_runner.apagar()
@@ -65,7 +71,8 @@ app = FastAPI(
         {"name": "Historial", "description": "Últimos movimientos individuales (máx. 10)"},
         {"name": "DEMO", "description": "Secuencias de N movimientos: administración, ejecución y cancelación"},
         {"name": "Administración", "description": "Dashboard, clientes, inventario y asignaciones"},
-        {"name": "Invitado", "description": "Catálogo de exhibición y DEMOs temporales"},
+        {"name": "Invitado", "description": "Catálogo de exhibición, DEMOs y control temporal"},
+        {"name": "Asistente de voz", "description": "Interpretación de audio y propuestas de comandos IoT"},
         {"name": "Autenticación", "description": "Inicio de sesión, roles y sesiones"},
         {"name": "Sistema", "description": "Salud del servicio"},
     ],
@@ -74,6 +81,7 @@ app = FastAPI(
 app.include_router(auth.router)
 app.include_router(admin.router)
 app.include_router(invitado.router)
+app.include_router(voice_assistant.router)
 app.include_router(vehiculos.router)
 app.include_router(comandos.router)
 app.include_router(estado.router)
@@ -119,11 +127,11 @@ def health(db: Database = Depends(get_db)):
 
 # ==========================================================
 # CORS GLOBAL — CONTROL IoT
-# Envuelve toda la aplicación, incluidas las respuestas 500.
+# Se registra como middleware para conservar la instancia FastAPI y su estado.
 # ==========================================================
 
-app = CORSMiddleware(
-    app=app,
+app.add_middleware(
+    CORSMiddleware,
     allow_origins=[
         "https://yolotzingranados.github.io",
     ],

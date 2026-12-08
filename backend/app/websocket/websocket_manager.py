@@ -7,6 +7,8 @@ ni se requiere una tabla de placas.
 """
 import asyncio
 import logging
+import threading
+import time
 from collections import defaultdict
 from typing import Optional
 
@@ -22,6 +24,9 @@ class WebSocketManager:
         self._dispositivo: Optional[WebSocket] = None
         self._vehiculo_activo: Optional[int] = None
         self._dispositivo_listo = False
+        self._guest_reservation_until = 0.0
+        self._guest_client: Optional[WebSocket] = None
+        self._reservation_lock = threading.RLock()
 
     @property
     def vehiculo_activo(self) -> Optional[int]:
@@ -31,21 +36,53 @@ class WebSocketManager:
     def dispositivo_listo(self) -> bool:
         return self._dispositivo_listo
 
-    def registrar(self, id_vehiculo: int, websocket: WebSocket) -> None:
-        """Registra un navegador ya aceptado y autorizado."""
-        self._clientes[id_vehiculo].add(websocket)
+    def _purge_guest_reservation(self) -> None:
+        if self._guest_reservation_until and self._guest_reservation_until <= time.monotonic():
+            self._guest_reservation_until = 0.0
+
+    def reservar_control_invitado(self, ttl_seconds: int) -> bool:
+        """Reserva atómicamente la placa para el asistente si no hay otros navegadores."""
+        with self._reservation_lock:
+            self._purge_guest_reservation()
+            if self._guest_reservation_until or self.total_clientes_globales() > 0:
+                return False
+            self._guest_reservation_until = time.monotonic() + max(60, int(ttl_seconds))
+            return True
+
+    def liberar_control_invitado(self) -> None:
+        with self._reservation_lock:
+            self._guest_reservation_until = 0.0
+
+    def registrar(self, id_vehiculo: int, websocket: WebSocket, guest: bool = False) -> bool:
+        """Registra un navegador autorizado; el lock impide competir con el lease invitado."""
+        with self._reservation_lock:
+            self._purge_guest_reservation()
+            if not guest and (self._guest_reservation_until or self._guest_client is not None):
+                return False
+            if guest and (not self._guest_reservation_until or self._guest_client is not None):
+                return False
+            self._clientes[id_vehiculo].add(websocket)
+            if guest:
+                self._guest_client = websocket
         logger.info("WS navegador conectado al vehículo %s (%s clientes)",
                     id_vehiculo, self.total_clientes(id_vehiculo))
+        return True
 
     def desconectar(self, id_vehiculo: int, websocket: WebSocket) -> None:
-        clientes = self._clientes.get(id_vehiculo)
-        if clientes is not None:
-            clientes.discard(websocket)
-            if not clientes:
-                del self._clientes[id_vehiculo]
+        with self._reservation_lock:
+            clientes = self._clientes.get(id_vehiculo)
+            if clientes is not None:
+                clientes.discard(websocket)
+                if not clientes:
+                    del self._clientes[id_vehiculo]
+            if self._guest_client is websocket:
+                self._guest_client = None
 
     def total_clientes(self, id_vehiculo: int) -> int:
         return len(self._clientes.get(id_vehiculo, ()))
+
+    def total_clientes_globales(self) -> int:
+        return sum(len(clientes) for clientes in self._clientes.values())
 
     @staticmethod
     async def _enviar_seguro(websocket: WebSocket, mensaje: dict) -> bool:
@@ -177,6 +214,17 @@ class WebSocketManager:
     def listo_para_vehiculo(self, id_vehiculo: int) -> bool:
         """True solo si la única placa confirmó exactamente este vehículo."""
         return self._dispositivo_listo and self._vehiculo_activo == int(id_vehiculo)
+
+    async def enviar_prioritario_a_dispositivo(self, id_vehiculo: int, mensaje: dict) -> bool:
+        """Envía DETENER directamente a la placa antes de persistir el historial."""
+        if (self._dispositivo is None or not self._dispositivo_listo
+                or self._vehiculo_activo != int(id_vehiculo)):
+            return False
+        dispositivo = self._dispositivo
+        ok = await self._enviar_seguro(dispositivo, mensaje)
+        if not ok:
+            await self.desconectar_dispositivo(dispositivo)
+        return ok
 
     async def enviar_a_vehiculo(self, id_vehiculo: int, mensaje: dict) -> int:
         """Notifica navegadores del vehículo y la única placa si está vinculada a él."""

@@ -52,6 +52,11 @@ class DemoRunner:
     def activa(self, id_vehiculo: int) -> Optional[EjecucionDemo]:
         return self._activas.get(id_vehiculo)
 
+    @property
+    def tiene_activas(self) -> bool:
+        """Indica si existe alguna DEMO viva en cualquier vehículo."""
+        return bool(self._activas)
+
     def iniciar(self, id_vehiculo: int, preparacion: dict) -> EjecucionDemo:
         """Registra y lanza la DEMO. Es SÍNCRONO a propósito: comprobar y registrar sin
         ningún 'await' en medio hace imposible que dos solicitudes inicien a la vez."""

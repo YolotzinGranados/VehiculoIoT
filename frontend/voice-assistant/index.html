@@ -1,0 +1,47 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="theme-color" content="#101827">
+  <title>Asistente de excavadora IoT</title>
+  <link rel="stylesheet" href="./assets/styles.css">
+</head>
+<body>
+  <main class="shell">
+    <header>
+      <p class="eyebrow">CONTROL IoT · MODO INVITADO</p>
+      <h1>Asistente de excavadora</h1>
+      <p class="muted">Control por voz y botones. Las órdenes se envían al servidor.</p>
+    </header>
+    <section class="status-card">
+      <div><span id="statusDot" class="dot"></span><strong id="statusText">Listo para conectar</strong></div>
+      <small id="detailText">La placa no se reservará hasta que pulses Conectar.</small>
+    </section>
+    <div class="actions session-actions">
+      <button id="connectButton" class="primary">Conectar con excavadora</button>
+      <button id="disconnectButton" class="secondary" hidden>Desconectar</button>
+    </div>
+    <section class="panel">
+      <div class="section-head"><h2>Control manual</h2><span id="vehicleName">Vehículo 1</span></div>
+      <div id="commandGrid" class="command-grid"></div>
+      <button id="stopButton" class="stop-button" disabled>DETENER</button>
+    </section>
+    <section class="panel">
+      <div class="section-head"><h2>Control por voz</h2>
+        <select id="provider"><option value="gemini">Gemini</option><option value="groq">Groq</option></select>
+      </div>
+      <p class="muted">Graba una orden breve (máximo 8 segundos). El audio se envía al proveedor elegido para interpretarlo. La IA solo propone; tú confirmas antes de mover.</p>
+      <div class="actions"><button id="recordButton" class="primary" disabled>Iniciar grabación</button><button id="cancelRecordButton" class="secondary" hidden>Cancelar audio</button></div>
+      <p id="recordStatus" class="muted" aria-live="polite">Micrófono sin activar</p>
+      <div id="proposal" class="proposal" hidden>
+        <p><strong>Escuché:</strong> <span id="transcript"></span></p>
+        <p><strong>Orden:</strong> <span id="proposalCommand"></span></p>
+        <div class="actions"><button id="confirmButton" class="primary">Confirmar y ejecutar</button><button id="rejectButton" class="secondary">Descartar</button></div>
+      </div>
+    </section>
+    <footer><small>Si se pierde Internet, el servidor no puede recibir nuevas órdenes. Este botón STOP no sustituye un paro físico de emergencia.</small></footer>
+  </main>
+  <script type="module" src="./assets/app.js"></script>
+</body>
+</html>

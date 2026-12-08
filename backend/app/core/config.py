@@ -1,15 +1,21 @@
 """Configuración central de FastAPI y Amazon RDS."""
+import os
 from functools import lru_cache
 from pathlib import Path
 from typing import Optional
 
+from dotenv import load_dotenv
 from pydantic import SecretStr
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 BASE_DIR = Path(__file__).resolve().parents[2]
+load_dotenv(BASE_DIR / ".env")
 
-FRONTEND_ALLOWED_ORIGINS = (
-    "https://yolotzingranados.github.io",
+DEFAULT_FRONTEND_ALLOWED_ORIGINS = ("https://yolotzingranados.github.io",)
+FRONTEND_ALLOWED_ORIGINS = tuple(
+    origin.strip()
+    for origin in os.getenv("FRONTEND_ALLOWED_ORIGINS", ",".join(DEFAULT_FRONTEND_ALLOWED_ORIGINS)).split(",")
+    if origin.strip()
 )
 
 
@@ -42,6 +48,17 @@ class Settings(BaseSettings):
 
     # Credencial privada de la única placa ESP8266 conectada por WSS
     esp8266_ws_token: Optional[SecretStr] = None
+
+    # Asistente de voz y control temporal invitado
+    guest_control_ttl_seconds: int = 600
+    guest_control_vehicle_id: int = 1
+    gemini_api_key: Optional[SecretStr] = None
+    groq_api_key: Optional[SecretStr] = None
+    voice_default_provider: str = "gemini"
+    voice_gemini_model: str = "gemini-3.8-flash"
+    voice_groq_stt_model: str = "whisper-large-v3-turbo"
+    voice_groq_chat_model: str = "openai/gpt-oss-120b"
+    voice_max_audio_bytes: int = 2_000_000
 
     # Cookies de sesión
     auth_refresh_cookie_name: str = "iot_refresh"

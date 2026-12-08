@@ -4,7 +4,7 @@ Repositorio de la aplicación web y del backend FastAPI para consultar, controla
 
 ## Estructura
 
-- `frontend/`: interfaz HTML/CSS/JavaScript publicada en GitHub Pages.
+- `frontend/`: interfaz HTML/CSS/JavaScript publicada en GitHub Pages; incluye `voice-assistant/` como aplicación independiente de control por voz y botones.
 - `backend/`: API FastAPI, acceso a Amazon RDS, autenticación y WebSocket.
 - `tests/`: pruebas automatizadas de lógica del frontend.
 - `REVISION_TECNICA.md`: alcance, correcciones y verificación de la fase 1.3.
@@ -22,7 +22,7 @@ El frontend usa JWT Bearer para REST. En el handshake WSS envía el JWT mediante
 
 - `admin`: acceso al inventario no asignado.
 - `user`: acceso únicamente a vehículos con asignación activa propia.
-- `guest`: registro habilitado; las sesiones temporales de exhibición siguen pendientes.
+- `guest`: consulta DEMOs de exhibición; el nuevo asistente usa un token temporal separado, limitado al vehículo configurado y sujeto a la política de exhibición.
 - El acceso de soporte a unidades vendidas requiere un permiso explícito aún no implementado.
 
 Las API keys heredadas están desactivadas por defecto (`ENABLE_LEGACY_API_KEYS=false`). No habilitarlas en producción.
@@ -65,4 +65,4 @@ python -m scripts.ws_probe
 
 El script solicita la URL WSS y el JWT de forma oculta, recibe `estado_inicial`, prueba el heartbeat `ping/pong` y escucha los eventos del vehículo.
 
-Consulta `frontend/docs/API_CONTRACT.md`, `frontend/docs/AUTHENTICATION_INTEGRATION.md` y `REVISION_TECNICA.md` para el contrato completo y las limitaciones conocidas.
+Consulta `voice-assistant/README.md` para arquitectura, endpoints, variables, firmware compatible, pruebas y despliegue del asistente. La aplicación está en `frontend/voice-assistant/` y no se despliega automáticamente desde esta rama.\n\nConsulta también `frontend/docs/API_CONTRACT.md`, `frontend/docs/AUTHENTICATION_INTEGRATION.md` y `REVISION_TECNICA.md` para el contrato completo y las limitaciones conocidas.

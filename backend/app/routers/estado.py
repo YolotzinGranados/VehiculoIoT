@@ -1,4 +1,4 @@
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, Request
 from fastapi.concurrency import run_in_threadpool
 
 from app.core.dependencies import get_estado_service, get_movimiento_service, get_ws_manager
@@ -53,9 +53,14 @@ def obtener_estado(id_vehiculo: IdVehiculo, servicio: EstadoService = Depends(ge
 async def ejecutar_movimiento(
     id_vehiculo: IdVehiculo,
     datos: MovimientoIn,
+    request: Request,
     servicio: MovimientoService = Depends(get_movimiento_service),
     manager: WebSocketManager = Depends(get_ws_manager),
 ):
+    # Un lease invitado reserva la placa y excluye los endpoints de control tradicionales.
+    if request.app.state.guest_control.is_active():
+        raise ConflictError("La placa está reservada por una sesión temporal del asistente")
+
     # La única placa debe haber confirmado por WSS el ID que intenta controlar.
     if not manager.listo_para_vehiculo(id_vehiculo):
         raise ConflictError(
