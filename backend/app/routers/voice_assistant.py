@@ -21,7 +21,7 @@ from app.repositories.auth_repository import AuthRepository
 from app.repositories.comando_repository import ComandoRepository
 from app.repositories.demo_repository import DemoRepository
 from app.services.comando_service import ComandoService
-from app.services.voice_interpreter import GeminiVoiceError, GroqVoiceError, _groq_alias, interpret_audio
+from app.services.voice_interpreter import GroqVoiceError, _groq_alias, interpret_audio
 from app.websocket import eventos as ev
 from app.websocket.websocket_manager import WebSocketManager
 
@@ -239,7 +239,7 @@ async def movimiento_invitado(
 async def interpretar_voz(
     request: Request,
     audio: UploadFile = File(...),
-    provider: str = Form(default="gemini"),
+    provider: str = Form(default="groq"),
     duration_ms: int = Form(..., ge=1, le=8000),
     authorization: str | None = Header(default=None, alias="Authorization"),
     db=Depends(get_db),
@@ -264,13 +264,13 @@ async def interpretar_voz(
     if not active:
         return VoiceInterpretOut(valido=False, mensaje="El vehículo no tiene comandos activos")
 
-    selected_provider = (provider or settings.voice_default_provider).strip().lower()
+    selected_provider = (provider or "groq").strip().lower()
     try:
         proposal = await run_in_threadpool(
             interpret_audio, raw, mime_type, audio.filename or "voice.webm",
             selected_provider, active, settings,
         )
-    except (GeminiVoiceError, GroqVoiceError):
+    except GroqVoiceError:
         raise
     except ValueError as exc:
         raise ConflictError(str(exc)) from exc
@@ -287,7 +287,7 @@ async def interpretar_voz(
     if proposal.get("audio_incierto"):
         return VoiceInterpretOut(valido=False, transcripcion=transcript,
                                  mensaje="Audio poco fiable o posible silencio. Graba nuevamente en un lugar tranquilo.")
-    # Ambos proveedores deben coincidir con una frase completa del vocabulario.
+    # La transcripción debe coincidir con una frase completa del vocabulario.
     # Permite repetir exactamente una instrucción, pero nunca ejecutar varias.
     alias = _groq_alias(transcript, active)
     if not alias or not isinstance(command_name, str) or _normal(alias) != _normal(command_name):
