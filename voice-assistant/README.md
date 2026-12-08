@@ -24,6 +24,7 @@ frontend/
     assets/styles.css
 voice-assistant/
   README.md
+backend/.env.example
 ```
 
 ## Funcionalidad
@@ -68,7 +69,7 @@ Desde `backend/`, instala:
 python -m pip install -r requirements-dev.txt
 ```
 
-Agrega estas variables al `.env` privado de la API, conservando las variables RDS y autenticación que ya existen:
+Usa `backend/.env.example` como plantilla y agrega estas variables al `.env` privado de la API, conservando los valores reales de RDS y autenticación:
 
 ```env
 GUEST_CONTROL_TTL_SECONDS=600
