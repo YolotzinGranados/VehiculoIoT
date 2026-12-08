@@ -94,6 +94,9 @@ def client(rds, monkeypatch):
     monkeypatch.setattr(AuthRepository, "can_access_vehicle", fake_can_access_vehicle)
 
     with TestClient(app, headers=ADMIN) as c:
+        # En pruebas se simula que el ESP8266 ya confirmó el vehículo seleccionado.
+        # No hay dispositivo físico conectado: enviar_a_vehiculo solo notificará los WS de prueba.
+        monkeypatch.setattr(app.state.ws_manager, "listo_para_vehiculo", lambda _vehicle_id: True)
         app.state.db = rds
         app.state.executor = rds
         app.state.demo_runner = DemoRunner(rds, rds, app.state.ws_manager)
