@@ -47,6 +47,9 @@ class WebSocketManager:
     def total_clientes(self, id_vehiculo: int) -> int:
         return len(self._clientes.get(id_vehiculo, ()))
 
+    def total_clientes_globales(self) -> int:
+        return sum(len(clientes) for clientes in self._clientes.values())
+
     @staticmethod
     async def _enviar_seguro(websocket: WebSocket, mensaje: dict) -> bool:
         try:
