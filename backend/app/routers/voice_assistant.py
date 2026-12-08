@@ -4,6 +4,7 @@ El token de invitado no crea cuentas ni modifica RDS. El control se limita a un
 vehículo habilitado para exhibición, una conexión WSS y un lease de corta duración.
 """
 import asyncio
+import logging
 import re
 
 from fastapi import APIRouter, Depends, File, Form, Header, Request, UploadFile, WebSocket, WebSocketDisconnect
@@ -18,6 +19,7 @@ from app.services.voice_interpreter import interpret_audio
 from app.websocket import eventos as ev
 from app.websocket.websocket_manager import WebSocketManager
 
+logger = logging.getLogger(__name__)
 router = APIRouter()
 FIRMWARE_COMMANDS = {
     "AVANZAR", "RETROCEDER", "IZQUIERDA", "DERECHA", "GIRAR_IZQUIERDA", "GIRAR_DERECHA",
@@ -130,20 +132,62 @@ async def movimiento_invitado(
     seleccionado = next((c for c in comandos if int(c["id_comando"]) == datos.id_comando), None)
     if not seleccionado or not _firmware_compatible(seleccionado):
         raise ForbiddenError("El comando no está activo o no está admitido por el firmware de la excavadora")
-    if not manager.listo_para_vehiculo(id_vehiculo):
-        raise ConflictError("La excavadora no está conectada y confirmada para este vehículo")
-    resultado = await run_in_threadpool(
-        servicio.ejecutar, id_vehiculo, datos.id_comando, "ASISTENTE"
-    )
-    notificados = await manager.enviar_a_vehiculo(
-        id_vehiculo,
-        ev.evento(
-            ev.MOVIMIENTO, id_vehiculo,
-            comando=resultado["comando"], codigo=resultado["codigo"],
-            id_comando=resultado["id_comando"], origen=resultado["origen"],
-        ),
-    )
-    return {**resultado, "clientes_notificados": notificados}
+    gate = request.app.state.guest_command_gate
+    es_stop = _normal(seleccionado["nombre"]) in {"DETENER", "DETENER_TODO"}
+
+    async def ejecutar_orden():
+        if not manager.listo_para_vehiculo(id_vehiculo):
+            raise ConflictError("La excavadora no está conectada y confirmada para este vehículo")
+
+        if es_stop:
+            # STOP llega primero al ESP8266, sin esperar la transacción RDS.
+            evento_stop = ev.evento(
+                ev.MOVIMIENTO, id_vehiculo,
+                comando=seleccionado["nombre"], codigo=int(seleccionado["codigo"]),
+                id_comando=int(seleccionado["id_comando"]), origen="ASISTENTE",
+            )
+            enviado = await manager.enviar_prioritario_a_dispositivo(id_vehiculo, evento_stop)
+            if not enviado:
+                raise ConflictError("No se pudo enviar DETENER a la placa ESP8266")
+            await manager.notificar_clientes_web(id_vehiculo, evento_stop)
+            persistido = True
+            try:
+                resultado = await run_in_threadpool(
+                    servicio.ejecutar, id_vehiculo, datos.id_comando, "ASISTENTE"
+                )
+            except Exception:
+                persistido = False
+                logger.exception("DETENER fue enviado al ESP8266, pero no se pudo persistir en RDS")
+                resultado = {
+                    "id_vehiculo": id_vehiculo,
+                    "id_comando": int(seleccionado["id_comando"]),
+                    "comando": seleccionado["nombre"],
+                    "codigo": int(seleccionado["codigo"]),
+                    "origen": "ASISTENTE",
+                }
+            return {
+                **resultado,
+                "evento_enviado_dispositivo": True,
+                "confirmacion_fisica": False,
+                "estado_persistido": persistido,
+            }
+
+        resultado = await run_in_threadpool(
+            servicio.ejecutar, id_vehiculo, datos.id_comando, "ASISTENTE"
+        )
+        notificados = await manager.enviar_a_vehiculo(
+            id_vehiculo,
+            ev.evento(
+                ev.MOVIMIENTO, id_vehiculo,
+                comando=resultado["comando"], codigo=resultado["codigo"],
+                id_comando=resultado["id_comando"], origen=resultado["origen"],
+            ),
+        )
+        return {**resultado, "clientes_notificados": notificados}
+
+    if es_stop:
+        return await gate.stop(ejecutar_orden)
+    return await gate.movement(ejecutar_orden)
 
 
 @router.post("/voice/interpret", response_model=VoiceInterpretOut)
