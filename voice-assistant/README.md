@@ -125,7 +125,7 @@ python -m pytest -q
 python -m compileall -q app scripts tests
 ```
 
-Se agregaron `tests/test_guest_control.py` y `tests/test_guest_command_gate.py` para validar alcance del token, exclusividad, conexión, rechazo de tokens alterados y prioridad de DETENER. Estas pruebas usan lógica local; no conectan a RDS ni mueven la excavadora.
+Se agregaron `tests/test_guest_control.py`, `tests/test_guest_command_gate.py` y `tests/test_voice_validation.py` para validar alcance del token, exclusividad, rechazo de tokens alterados, prioridad de DETENER y filtrado de órdenes ambiguas o compuestas. Estas pruebas usan lógica local; no conectan a RDS ni mueven la excavadora.
 
 ## Publicación en GitHub Pages
 
@@ -154,6 +154,6 @@ No se ha desplegado esta rama en EC2. Para hacerlo después de revisar y aprobar
 - El firmware subido tiene `PRUEBA_LOCAL_SERIE=true`; antes de uso normal debe cambiarse a `false` y volver a cargarse. Esta rama no modifica el firmware.
 - El firmware usa una huella TLS fija; la rotación del certificado requiere actualizarla o migrar a validación por CA.
 - El evento WSS confirma que el backend notificó al socket, no que el mecanismo físico haya ejecutado el movimiento. El firmware no envía ACK individual de cada orden.
-- DETENER se envía sin IA, pero el backend actual no dispone de canal de prioridad ni ACK físico. No es un paro de emergencia certificado. Si falla Internet, API o WSS, la orden remota no puede llegar; se mantiene el fail-safe local del firmware.
+- DETENER se envía sin IA y la compuerta del backend lo prioriza frente a movimientos en cola; no interrumpe una orden que ya se está enviando y no tiene ACK físico individual. No es un paro de emergencia certificado. Si falla Internet, API o WSS, la orden remota no puede llegar; se mantiene el fail-safe local del firmware.
 - El lease es de proceso y requiere un worker. No es un mecanismo de exclusión distribuido.
 - La IA puede equivocarse. Las órdenes ambiguas, negadas o compuestas se rechazan y toda propuesta de voz requiere confirmación humana.
