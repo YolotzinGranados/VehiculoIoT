@@ -39,6 +39,19 @@ AUDIO_MIMES = {
 NEGATION_RE = re.compile(r"\b(no|nunca|jamás|jamas|sin)\b", re.I)
 MULTI_RE = re.compile(r"\b(y|e|o|u|pero|aunque|mientras|si|cuando|luego|después|despues|primero|posteriormente|también|además)\b", re.I)
 
+TOGGLE_COMMANDS = {
+    "ENCENDIDO", "ENCENDER_CONTROL", "APAGAR_CONTROL", "ENCENDER", "APAGAR", "APAGADO", "POWER",
+    "MUTE", "MUTEAR_SONIDO", "MUTEAR", "DESMUTEAR",
+    "VELOCIDAD", "CAMBIO_VELOCIDAD", "SUBIR_VELOCIDAD", "BAJAR_VELOCIDAD",
+    "AUMENTAR_VELOCIDAD", "DISMINUIR_VELOCIDAD",
+    "LUCES", "ENCENDER_LUCES", "APAGAR_LUCES",
+}
+TOGGLE_STATE_RE = re.compile(
+    r"\b(enciende|encender|prende|prender|apaga|apagar|activa|activar|desactiva|desactivar|"
+    r"mutea|mutear|desmutea|desmutear|silencia|silenciar|sube|subir|baja|bajar|"
+    r"aumenta|aumentar|disminuye|disminuir)\b", re.I,
+)
+
 
 def _token_from_header(authorization: str | None) -> str:
     scheme, sep, token = (authorization or "").partition(" ")
@@ -250,6 +263,15 @@ async def interpretar_voz(
         return VoiceInterpretOut(
             valido=False, transcripcion=transcript,
             mensaje="La orden no coincide con un comando activo del catálogo.",
+        )
+
+    if _normal(command["nombre"]) in TOGGLE_COMMANDS and TOGGLE_STATE_RE.search(transcript):
+        return VoiceInterpretOut(
+            valido=False, transcripcion=transcript,
+            mensaje=(
+                "Ese control funciona mediante un pulso que alterna su estado; "
+                "no puedo garantizar encenderlo, apagarlo o subirlo. Usa el botón manual."
+            ),
         )
 
     return VoiceInterpretOut(
