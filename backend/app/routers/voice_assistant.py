@@ -74,8 +74,8 @@ async def crear_sesion_control(
     runner=Depends(get_demo_runner),
 ):
     await run_in_threadpool(_assert_guest_vehicle, db, datos.id_vehiculo)
-    if runner.activa(datos.id_vehiculo):
-        raise ConflictError("El vehículo tiene una DEMO en ejecución; espera a que termine antes de abrir el asistente.")
+    if runner.tiene_activas:
+        raise ConflictError("Hay una DEMO en ejecución; espera a que termine antes de reservar la placa para el asistente.")
     manager = request.app.state.ws_manager
     lease = request.app.state.guest_control
     if not manager.reservar_control_invitado(lease.ttl_seconds):
