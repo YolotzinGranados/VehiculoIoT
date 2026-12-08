@@ -9,7 +9,7 @@ import re
 from fastapi import APIRouter, Depends, File, Form, Header, Request, UploadFile, WebSocket, WebSocketDisconnect
 from fastapi.concurrency import run_in_threadpool
 
-from app.core.config import get_settings
+from app.core.config import FRONTEND_ALLOWED_ORIGINS, get_settings
 from app.core.dependencies import crear_estado_service, get_comando_service, get_db, get_demo_runner, get_movimiento_service, get_ws_manager
 from app.core.exceptions import ConflictError, ForbiddenError, ServiceUnavailableError, UnauthorizedError
 from app.models.voice import GuestControlSessionIn, GuestMovementIn, VoiceInterpretOut
@@ -53,7 +53,7 @@ async def crear_sesion_control(
     db=Depends(get_db),
     runner=Depends(get_demo_runner),
 ):
-    _assert_guest_vehicle(db, datos.id_vehiculo)
+    await run_in_threadpool(_assert_guest_vehicle, db, datos.id_vehiculo)
     if runner.activa(datos.id_vehiculo):
         raise ConflictError("El vehículo tiene una DEMO en ejecución; espera a que termine antes de abrir el asistente.")
     manager = request.app.state.ws_manager
@@ -198,6 +198,10 @@ async def websocket_control_invitado(websocket: WebSocket, id_vehiculo: int):
     token = protocols[1] if len(protocols) >= 2 and protocols[0] == "guest-control" else None
     if not token:
         await websocket.close(code=4401)
+        return
+    origin = websocket.headers.get("origin")
+    if origin and origin not in FRONTEND_ALLOWED_ORIGINS:
+        await websocket.close(code=4403)
         return
 
     claims = None
