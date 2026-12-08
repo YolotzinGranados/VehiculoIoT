@@ -33,10 +33,10 @@
 <div class="section-head"><div><p class="eyebrow">01 / INTERACCIÓN</p><h2 id="voiceTitle">Asistente de voz</h2></div><label class="provider-label">Proveedor<select id="provider"><option value="gemini">Gemini</option><option value="groq">Groq</option></select></label></div>
 <div class="voice-stage"><div class="mic-rings"><button id="recordButton" class="mic-button" disabled aria-label="Iniciar grabación"> <svg aria-hidden="true" viewBox="0 0 24 24"><rect x="9" y="2" width="6" height="13" rx="3"/><path d="M5 10v2a7 7 0 0 0 14 0v-2M12 19v3m-4 0h8"/></svg><span id="recordLabel">Iniciar grabación</span></button></div>
 <canvas id="waveform" width="560" height="76" aria-hidden="true"></canvas><p id="recordStatus" class="muted" aria-live="polite">Micrófono sin activar</p><button id="cancelRecordButton" class="secondary" hidden>Cancelar audio</button></div>
-<p class="privacy-note">Máximo 8 s / 2 MB. El audio se envía al proveedor elegido. La IA propone; tú confirmas.</p>
+<p class="privacy-note">Máximo 8 s / 2 MB. El audio se envía al proveedor elegido. La prueba WSS se envía automáticamente al reconocer una orden válida; el movimiento físico siempre requiere confirmación.</p>
 <div class="transcription"><p class="eyebrow">TRANSCRIPCIÓN</p><p id="heardText" class="muted" aria-live="polite">Aquí aparecerá tu instrucción.</p></div>
 <div id="proposalEmpty" class="proposal-empty"><strong>Propuesta de comando</strong><p class="muted">Esperando una instrucción válida.</p></div>
-<div id="proposal" class="proposal" hidden><p class="eyebrow">PROPUESTA · SIN EJECUTAR</p><p>Escuché: <span id="transcript"></span></p><strong id="proposalCommand" class="command-name"></strong><p>Código: <code id="proposalCode"></code></p><details><summary>Ver JSON de la propuesta</summary><pre id="proposalJson"></pre></details><p id="toggleWarning" hidden role="alert" style="color:var(--warning);border:1px solid var(--warning);border-radius:12px;padding:12px">Esta orden alterna una función. Su estado actual es desconocido. Confirma solo si deseas cambiarlo.</p><div class="actions"><button id="confirmButton" class="primary">Confirmar y ejecutar</button><button id="rejectButton" class="secondary">Descartar</button></div></div>
+<div id="proposal" class="proposal" hidden><p class="eyebrow">PROPUESTA · SIN EJECUTAR</p><p>Escuché: <span id="transcript"></span></p><strong id="proposalCommand" class="command-name"></strong><p>Código: <code id="proposalCode"></code></p><details><summary>Ver JSON de la propuesta</summary><pre id="proposalJson"></pre></details><p id="toggleWarning" hidden role="alert" style="color:var(--warning);border:1px solid var(--warning);border-radius:12px;padding:12px">Esta orden alterna una función. Su estado actual es desconocido. Confirma solo si deseas cambiarlo.</p><div class="actions"><button id="confirmButton" class="primary" hidden disabled>Confirmar y ejecutar</button><button id="rejectButton" class="secondary">Descartar</button></div></div>
 </section>
 <section class="panel manual-panel col" aria-labelledby="manualTitle">
 <div class="section-head"><div><p class="eyebrow industrial">02 / OPERACIÓN</p><h2 id="manualTitle">Control manual</h2></div><span class="catalog-label">Catálogo dinámico</span></div>
@@ -48,6 +48,6 @@
 <details class="panel activity"><summary><strong>Consola de actividad</strong><small>HTTP / WSS / IA</small></summary><ol id="activityLog" aria-live="polite" aria-label="Eventos recientes"></ol></details>
 <footer>CONTROL IoT <span>·</span> Tecnología de control inteligente. <small>Sin Internet, el servidor no puede recibir nuevas órdenes.</small></footer>
 </main>
-<script type="module" src="./assets/app.js?v=wss-preview-1"></script>
+<script type="module" src="./assets/app.js?v=wss-auto-2"></script>
 </body>
 </html>
