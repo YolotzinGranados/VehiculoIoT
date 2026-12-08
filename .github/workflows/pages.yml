@@ -38,6 +38,7 @@ jobs:
           cp -r frontend/voice-assistant public/voice-assistant
           cp favicon.svg public/
           touch public/.nojekyll
+          bash frontend/voice-assistant/scripts/prepare-vosk.sh public/voice-assistant/assets/vosk
 
       - name: Cargar archivos
         uses: actions/upload-pages-artifact@v3
