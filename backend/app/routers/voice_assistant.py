@@ -15,7 +15,7 @@ from app.core.dependencies import crear_estado_service, get_comando_service, get
 from app.core.exceptions import ConflictError, ForbiddenError, ServiceUnavailableError, UnauthorizedError
 from app.models.voice import GuestControlSessionIn, GuestMovementIn, VoiceInterpretOut
 from app.repositories.auth_repository import AuthRepository
-from app.services.voice_interpreter import interpret_audio
+from app.services.voice_interpreter import GeminiVoiceError, interpret_audio
 from app.websocket import eventos as ev
 from app.websocket.websocket_manager import WebSocketManager
 
@@ -264,12 +264,15 @@ async def interpretar_voz(
             interpret_audio, raw, mime_type, audio.filename or "voice.webm",
             selected_provider, active, settings,
         )
+    except GeminiVoiceError:
+        raise
     except ValueError as exc:
         raise ConflictError(str(exc)) from exc
     except Exception as exc:
+        logger.warning("Voice provider failure: type=%s", type(exc).__name__)
         raise ServiceUnavailableError(
             "No fue posible interpretar el audio. Revisa la configuración del proveedor."
-        ) from exc
+        ) from None
 
     transcript = str(proposal.get("transcripcion") or "").strip()
     command_name = proposal.get("comando")
