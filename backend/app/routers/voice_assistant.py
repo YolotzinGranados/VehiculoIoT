@@ -42,7 +42,7 @@ MULTI_RE = re.compile(r"\b(y|e|o|u|pero|aunque|mientras|si|cuando|luego|después
 PUNCTUATED_MULTI_RE = re.compile(
     r"[,;.!?]\s*(?=(avanza|avanzar|retrocede|retroceder|gira|girar|"
     r"mueve|mover|sube|subir|baja|bajar|levanta|levantar|"
-    r"deten|detener|para|parar|enciende|encender|apaga|apagar)\b", re.I,
+    r"deten|detener|para|parar|enciende|encender|apaga|apagar)\b)", re.I,
 )
 
 TOGGLE_COMMANDS = {
