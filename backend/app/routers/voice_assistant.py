@@ -21,7 +21,7 @@ from app.repositories.auth_repository import AuthRepository
 from app.repositories.comando_repository import ComandoRepository
 from app.repositories.demo_repository import DemoRepository
 from app.services.comando_service import ComandoService
-from app.services.voice_interpreter import GroqVoiceError, _groq_alias, interpret_audio
+from app.services.voice_interpreter import GroqVoiceError, _groq_alias, _semantic_candidates, interpret_audio
 from app.websocket import eventos as ev
 from app.websocket.websocket_manager import WebSocketManager
 
@@ -287,13 +287,15 @@ async def interpretar_voz(
     if proposal.get("audio_incierto"):
         return VoiceInterpretOut(valido=False, transcripcion=transcript,
                                  mensaje="Audio poco fiable o posible silencio. Graba nuevamente en un lugar tranquilo.")
-    # La transcripción debe coincidir con una frase completa del vocabulario.
-    # Permite repetir exactamente una instrucción, pero nunca ejecutar varias.
+    # Revalidación independiente: alias exacto o propuesta semántica acotada.
     alias = _groq_alias(transcript, active)
-    if not alias or not isinstance(command_name, str) or _normal(alias) != _normal(command_name):
+    direct_ok = isinstance(command_name, str) and alias is not None and _normal(alias) == _normal(command_name)
+    semantic_ok = (not alias and proposal.get("metodo") == "semantico"
+                   and isinstance(command_name, str) and command_name in _semantic_candidates(transcript, active))
+    if not (direct_ok or semantic_ok):
         return VoiceInterpretOut(
             valido=False, transcripcion=transcript,
-            mensaje="No se identificó una única orden afirmativa. Inténtalo de nuevo.",
+            mensaje="No se identificó una única orden afirmativa. Especifica el movimiento y su dirección; brazo sube/baja, pala abre/cierra. Para luces, sonido, velocidad o encendido pide alternar o cambiar el estado.",
         )
     command = next((c for c in active if _normal(c["nombre"]) == _normal(command_name)), None)
     if not command:

@@ -54,6 +54,7 @@ class Settings(BaseSettings):
     guest_control_vehicle_id: int = 1
     groq_api_key: Optional[SecretStr] = None
     voice_groq_stt_model: str = "whisper-large-v3-turbo"
+    voice_groq_chat_model: str = "openai/gpt-oss-120b"
     voice_max_audio_bytes: int = 2_000_000
 
     # Cookies de sesión
