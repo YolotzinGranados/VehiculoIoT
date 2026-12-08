@@ -25,6 +25,7 @@ class WebSocketManager:
         self._vehiculo_activo: Optional[int] = None
         self._dispositivo_listo = False
         self._guest_reservation_until = 0.0
+        self._guest_client: Optional[WebSocket] = None
         self._reservation_lock = threading.RLock()
 
     @property
@@ -56,19 +57,26 @@ class WebSocketManager:
         """Registra un navegador autorizado; el lock impide competir con el lease invitado."""
         with self._reservation_lock:
             self._purge_guest_reservation()
-            if self._guest_reservation_until and not guest:
+            if not guest and (self._guest_reservation_until or self._guest_client is not None):
+                return False
+            if guest and (not self._guest_reservation_until or self._guest_client is not None):
                 return False
             self._clientes[id_vehiculo].add(websocket)
+            if guest:
+                self._guest_client = websocket
         logger.info("WS navegador conectado al vehículo %s (%s clientes)",
                     id_vehiculo, self.total_clientes(id_vehiculo))
         return True
 
     def desconectar(self, id_vehiculo: int, websocket: WebSocket) -> None:
-        clientes = self._clientes.get(id_vehiculo)
-        if clientes is not None:
-            clientes.discard(websocket)
-            if not clientes:
-                del self._clientes[id_vehiculo]
+        with self._reservation_lock:
+            clientes = self._clientes.get(id_vehiculo)
+            if clientes is not None:
+                clientes.discard(websocket)
+                if not clientes:
+                    del self._clientes[id_vehiculo]
+            if self._guest_client is websocket:
+                self._guest_client = None
 
     def total_clientes(self, id_vehiculo: int) -> int:
         return len(self._clientes.get(id_vehiculo, ()))
