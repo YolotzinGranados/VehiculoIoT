@@ -212,4 +212,3 @@ window.addEventListener("pagehide", () => {
   }).catch(() => {});
   if (socket?.readyState === WebSocket.OPEN) socket.close();
 });
-startSession();
