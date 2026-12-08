@@ -30,7 +30,7 @@ async function releaseToken(accessToken) {
 function controlsEnabled(value) {
   ready = value;
   document.querySelectorAll("#commandGrid button").forEach(b => b.disabled = !value || busy);
-  $("stopButton").disabled = !value;
+  $("stopButton").disabled = !value || !stopCommand;
   $("recordButton").disabled = !value;
 }
 async function startSession() {
