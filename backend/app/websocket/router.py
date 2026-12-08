@@ -108,6 +108,9 @@ async def websocket_vehiculo(websocket: WebSocket, id_vehiculo: int):
         if not autorizado:
             raise ForbiddenError("No tienes autorización para este vehículo")
 
+        if app.state.guest_control.is_active():
+            raise ForbiddenError("La placa está reservada por una sesión temporal del asistente")
+
         manager.registrar(id_vehiculo, websocket)
         registered = True
 
