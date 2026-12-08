@@ -6,15 +6,21 @@ vehículo habilitado para exhibición, una conexión WSS y un lease de corta dur
 import asyncio
 import logging
 import re
+import uuid
+from typing import Literal
+from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from fastapi import APIRouter, Depends, File, Form, Header, Request, UploadFile, WebSocket, WebSocketDisconnect
 from fastapi.concurrency import run_in_threadpool
 
 from app.core.config import FRONTEND_ALLOWED_ORIGINS, get_settings
-from app.core.dependencies import crear_estado_service, get_comando_service, get_db, get_demo_runner, get_movimiento_service, get_ws_manager
+from app.core.dependencies import crear_vehiculo_service, crear_estado_service, get_comando_service, get_db, get_demo_runner, get_movimiento_service, get_ws_manager
 from app.core.exceptions import ConflictError, ForbiddenError, ServiceUnavailableError, UnauthorizedError
 from app.models.voice import GuestControlSessionIn, GuestMovementIn, VoiceInterpretOut
 from app.repositories.auth_repository import AuthRepository
+from app.repositories.comando_repository import ComandoRepository
+from app.repositories.demo_repository import DemoRepository
+from app.services.comando_service import ComandoService
 from app.services.voice_interpreter import GeminiVoiceError, GroqVoiceError, _groq_alias, interpret_audio
 from app.websocket import eventos as ev
 from app.websocket.websocket_manager import WebSocketManager
@@ -313,6 +319,25 @@ async def interpretar_voz(
     )
 
 
+class VoiceTestConfirmation(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+    tipo: Literal["confirmar_prueba_voz"]
+    id_comando: int = Field(gt=0)
+    request_id: str = Field(min_length=1, max_length=80)
+
+
+def _voice_test_event(id_vehiculo: int, command: dict, request_id: str) -> dict:
+    if not _firmware_compatible(command):
+        raise ForbiddenError("El comando no está activo o permitido")
+    return ev.evento(
+        "movimiento_prueba", id_vehiculo,
+        comando=command["nombre"], codigo=int(command["codigo"]),
+        id_comando=int(command["id_comando"]), origen="ASISTENTE",
+        simulacion=True, confirmacion_fisica=False, estado_persistido=False,
+        request_id=request_id, event_id=uuid.uuid4().hex,
+    )
+
+
 @router.websocket("/invitado/ws/vehiculos/{id_vehiculo}")
 async def websocket_control_invitado(websocket: WebSocket, id_vehiculo: int):
     app = websocket.app
@@ -342,6 +367,7 @@ async def websocket_control_invitado(websocket: WebSocket, id_vehiculo: int):
         await manager.seleccionar_vehiculo(id_vehiculo)
         await websocket.send_json(ev.evento_estado_inicial(estado))
 
+        seen_requests = set()
         while True:
             remaining = int(claims["exp"]) - int(__import__("time").time())
             if remaining <= 0:
@@ -356,6 +382,33 @@ async def websocket_control_invitado(websocket: WebSocket, id_vehiculo: int):
                 lease.validate(token, id_vehiculo, require_attached=True)
                 await run_in_threadpool(_assert_guest_vehicle, app.state.db, id_vehiculo)
                 await websocket.send_json(ev.evento(ev.PONG, id_vehiculo))
+                continue
+            # Exclusivamente prueba WSS: no usa servicio de movimientos,
+            # gestor de placa ni escrituras RDS.
+            try:
+                if len(message) > 1024:
+                    raise ValueError("mensaje demasiado largo")
+                data = VoiceTestConfirmation.model_validate_json(message)
+            except (ValidationError, ValueError):
+                await websocket.send_json(ev.evento("error_prueba_voz", id_vehiculo, mensaje="Solicitud de prueba inválida"))
+                continue
+            try:
+                lease.validate(token, id_vehiculo, require_attached=True)
+                await run_in_threadpool(_assert_guest_vehicle, app.state.db, id_vehiculo)
+                if data.request_id in seen_requests or len(seen_requests) >= 200:
+                    raise ConflictError("Prueba repetida o límite de sesión alcanzado")
+                db, sp = app.state.db, app.state.executor
+                catalog_service = ComandoService(db, crear_vehiculo_service(db, sp), ComandoRepository(sp), DemoRepository(sp))
+                catalog = await run_in_threadpool(catalog_service.listar_por_vehiculo, id_vehiculo)
+                selected = next((c for c in catalog if int(c["id_comando"]) == data.id_comando), None)
+                if not selected:
+                    raise ForbiddenError("Comando no encontrado")
+                event = _voice_test_event(id_vehiculo, selected, data.request_id)
+                lease.validate(token, id_vehiculo, require_attached=True)
+                seen_requests.add(data.request_id)
+                await websocket.send_json(event)
+            except (ConflictError, ForbiddenError) as exc:
+                await websocket.send_json(ev.evento("error_prueba_voz", id_vehiculo, request_id=data.request_id, mensaje=exc.mensaje))
     except WebSocketDisconnect:
         pass
     except Exception as exc:
