@@ -9,27 +9,27 @@ let voiceSession = false, requestingMic = false, recordingSessionToken = null;
 let proposalExecutable = false;
 let pendingTest = null;
 let deviceEpoch = 0;
-let yolmMode = "off", recognizer = null, listenEpoch = 0, captureEpoch = 0;
+let bukiMode = "off", recognizer = null, listenEpoch = 0, captureEpoch = 0;
 let recognitionRestart = null, restartCount = 0, approvedClip = false;
 let recognitionFinalSeen = false, requestAbort = null;
 function localPhrase(text) {
   return String(text || "").normalize("NFD").replace(/[\u0300-\u036f]/g,"").toLowerCase().replace(/[^a-z0-9\s]/g," ").replace(/\s+/g," ").trim();
 }
-function yolmIntent(text, mode) {
+function bukiIntent(text, mode) {
   const phrase = localPhrase(text);
-  if (/(^| )gracias yolm( |$)/.test(phrase)) return "sleep";
-  if (mode === "waiting" && phrase === "yolm") return "wake";
-  if (mode === "active" && phrase && !/(^| )yolm( |$)/.test(phrase)) return "command";
+  if (/(^| )gracias buki( |$)/.test(phrase)) return "sleep";
+  if (mode === "waiting" && phrase === "buki") return "wake";
+  if (mode === "active" && phrase && !/(^| )buki( |$)/.test(phrase)) return "command";
   return "ignore";
 }
-function setYolmMode(mode, detail) {
-  yolmMode = mode;
-  $("yolmState").textContent = mode === "active" ? "Activo" : mode === "waiting" ? "En espera" : "Micrófono apagado";
-  $("yolmState").dataset.state = mode === "active" ? "ok" : "";
-  recordLabel(mode === "off" ? "Habilitar Yolm" : "Apagar micrófono");
+function setBukiMode(mode, detail) {
+  bukiMode = mode;
+  $("bukiState").textContent = mode === "active" ? "Activo" : mode === "waiting" ? "En espera" : "Micrófono apagado";
+  $("bukiState").dataset.state = mode === "active" ? "ok" : "";
+  recordLabel(mode === "off" ? "Habilitar Buki" : "Apagar micrófono");
   if (detail) $("recordStatus").textContent = detail;
 }
-function clearYolmProposal() {
+function clearBukiProposal() {
   proposal = null; proposalExecutable = false; showProposal(false);
 }
 function discardClip() {
@@ -37,28 +37,28 @@ function discardClip() {
   clearTimeout(timer);
   if (mediaRecorder?.state === "recording") mediaRecorder.stop();
 }
-function sleepYolm() {
+function sleepBuki() {
   captureEpoch++;
   requestAbort?.abort();
-  discardClip(); clearYolmProposal();
-  setYolmMode("waiting", "En espera · Di «Yolm» para comenzar.");
+  discardClip(); clearBukiProposal();
+  setBukiMode("waiting", "En espera · Di «Buki» para comenzar.");
   refreshVoiceControls();
 }
-function stopYolm(detail = "Micrófono apagado.") {
+function stopBuki(detail = "Micrófono apagado.") {
   listenEpoch++; captureEpoch++;
   clearTimeout(recognitionRestart);
   requestAbort?.abort();
-  discardClip(); clearYolmProposal();
+  discardClip(); clearBukiProposal();
   const old = recognizer; recognizer = null;
   if (old) { try { old.abort(); } catch {} }
   mediaStream?.getTracks().forEach(t => t.stop()); mediaStream = null;
   stopWave();
-  setYolmMode("off", detail);
+  setBukiMode("off", detail);
   refreshVoiceControls();
 }
-function beginYolmClip() {
-  if (yolmMode !== "active" || !voiceAvailable() || interpreting || pendingTest || document.hidden || !mediaStream || mediaRecorder?.state === "recording" || mediaRecorder?.state === "inactive") return;
-  clearYolmProposal();
+function beginBukiClip() {
+  if (bukiMode !== "active" || !voiceAvailable() || interpreting || pendingTest || document.hidden || !mediaStream || mediaRecorder?.state === "recording" || mediaRecorder?.state === "inactive") return;
+  clearBukiProposal();
   approvedClip = false; discardRecording = false;
   const clipEpoch = captureEpoch, clipToken = token;
   const recorder = new MediaRecorder(mediaStream);
@@ -68,7 +68,7 @@ function beginYolmClip() {
   recorder.onstop = () => {
     const blob = new Blob(chunks, {type:recorder.mimeType || "audio/webm"});
     const duration = Math.min(8000, Date.now()-startedAt);
-    const allowed = approvedClip && !discardRecording && clipEpoch === captureEpoch && yolmMode === "active";
+    const allowed = approvedClip && !discardRecording && clipEpoch === captureEpoch && bukiMode === "active";
     mediaRecorder = null; chunks = []; approvedClip = false;
     if (allowed) void submitAudio(blob, duration, clipToken, clipEpoch);
     else refreshVoiceControls();
@@ -78,11 +78,11 @@ function beginYolmClip() {
   $("recordStatus").textContent = "Escuchando instrucción…";
   timer = setTimeout(() => { discardClip(); $("recordStatus").textContent = "Instrucción demasiado larga; vuelve a hablar."; }, 8000);
 }
-async function enableYolm() {
+async function enableBuki() {
   if (!voiceAvailable() || requestingMic || document.hidden) return;
   const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
   if (!SR || !("processLocally" in SR.prototype) || typeof SR.available !== "function" || typeof SR.install !== "function") {
-    setYolmMode("off", "Este navegador no admite reconocimiento local. Usa un navegador compatible; no se enviará audio remoto.");
+    setBukiMode("off", "Este navegador no admite reconocimiento local. Usa un navegador compatible; no se enviará audio remoto.");
     return;
   }
   const epoch = ++listenEpoch, expectedToken = token;
@@ -106,16 +106,16 @@ async function enableYolm() {
     sr.onspeechstart = () => {
       if (!current()) return;
       recognitionFinalSeen = false;
-      try { beginYolmClip(); } catch { stopYolm("No se pudo iniciar la captura local."); }
+      try { beginBukiClip(); } catch { stopBuki("No se pudo iniciar la captura local."); }
     };
     sr.onresult = e => {
       if (!current()) return;
       for (let i=e.resultIndex;i<e.results.length;i++) {
         if (!e.results[i].isFinal) continue;
         recognitionFinalSeen = true; restartCount = 0;
-        const intent = yolmIntent(e.results[i][0].transcript, yolmMode);
-        if (intent === "sleep") { sleepYolm(); continue; }
-        if (intent === "wake") { captureEpoch++; setYolmMode("active","Yolm activo · Di una instrucción."); continue; }
+        const intent = bukiIntent(e.results[i][0].transcript, bukiMode);
+        if (intent === "sleep") { sleepBuki(); continue; }
+        if (intent === "wake") { captureEpoch++; setBukiMode("active","Buki activo · Di una instrucción."); continue; }
         if (mediaRecorder?.state === "recording") {
           clearTimeout(timer);
           approvedClip = intent === "command" && !interpreting && !pendingTest;
@@ -127,21 +127,21 @@ async function enableYolm() {
     sr.onerror = e => {
       if (!current()) return;
       if (e.error === "no-speech") { discardClip(); return; }
-      stopYolm("Reconocimiento local detenido: " + e.error + ". Habilita Yolm nuevamente.");
+      stopBuki("Reconocimiento local detenido: " + e.error + ". Habilita Buki nuevamente.");
     };
     sr.onend = () => {
       if (!current()) return;
       if (!recognitionFinalSeen) discardClip();
-      if (++restartCount > 5) { stopYolm("El reconocimiento local se interrumpió. Habilita Yolm nuevamente."); return; }
+      if (++restartCount > 5) { stopBuki("El reconocimiento local se interrumpió. Habilita Buki nuevamente."); return; }
       recognitionRestart = setTimeout(() => {
         if (!current()) return;
-        try { sr.start(); } catch { stopYolm("No se pudo reanudar el reconocimiento local."); }
+        try { sr.start(); } catch { stopBuki("No se pudo reanudar el reconocimiento local."); }
       }, 300);
     };
-    setYolmMode("waiting","En espera · Di «Yolm» para comenzar.");
+    setBukiMode("waiting","En espera · Di «Buki» para comenzar.");
     startWave(stream);
     sr.start();
-  } catch (e) { if (epoch === listenEpoch) stopYolm("No se pudo habilitar Yolm: " + e.message); }
+  } catch (e) { if (epoch === listenEpoch) stopBuki("No se pudo habilitar Buki: " + e.message); }
   finally { requestingMic = false; refreshVoiceControls(); }
 }
 const movementHistory = [];
@@ -336,14 +336,14 @@ function voiceAvailable() {
   return voiceSession && !!token && socket?.readyState === WebSocket.OPEN;
 }
 function refreshVoiceControls() {
-  $("recordButton").disabled = !voiceAvailable() || (requestingMic && yolmMode === "off");
+  $("recordButton").disabled = !voiceAvailable() || (requestingMic && bukiMode === "off");
   $("confirmButton").hidden = !(proposalExecutable && ready);
   $("confirmButton").disabled = !voiceAvailable() || busy || !!pendingTest || !proposal || !proposalExecutable || !ready;
   $("confirmButton").textContent = "Confirmar y ejecutar";
   $("rejectButton").textContent = proposalExecutable && ready ? "Descartar" : "Cerrar propuesta";
 }
 function revokeVoiceSession() {
-  stopYolm();
+  stopBuki();
   if (pendingTest) {
     clearTimeout(pendingTest.timer);
     pendingTest = null;
@@ -371,7 +371,7 @@ async function startSession() {
   const disconnectButton = $("disconnectButton");
   connectButton.disabled = true;
   connectButton.textContent = "Conectando…";
-  status("Solicitando sesión temporal", "No se activará el micrófono hasta que habilites Yolm.");
+  status("Solicitando sesión temporal", "No se activará el micrófono hasta que habilites Buki.");
   try {
     const session = await api("/invitado/sesion-control", {
       method:"POST", headers:{"Content-Type":"application/json"},
@@ -495,11 +495,11 @@ $("stopButton").addEventListener("click", () => {
   sendCommand(stopCommand, true);
 });
 $("recordButton").addEventListener("click", () => {
-  if (yolmMode !== "off") stopYolm();
-  else void enableYolm();
+  if (bukiMode !== "off") stopBuki();
+  else void enableBuki();
 });
 async function submitAudio(blob, duration, recordingToken, clipEpoch) {
-  if (yolmMode !== "active" || clipEpoch !== captureEpoch || !voiceAvailable() || recordingToken !== token || document.hidden || interpreting || pendingTest) return;
+  if (bukiMode !== "active" || clipEpoch !== captureEpoch || !voiceAvailable() || recordingToken !== token || document.hidden || interpreting || pendingTest) return;
   const abort = new AbortController(); requestAbort = abort;
   interpreting = true;
   proposal = null;
@@ -519,7 +519,7 @@ async function submitAudio(blob, duration, recordingToken, clipEpoch) {
     form.append("provider", "groq");
     form.append("duration_ms", String(Math.max(1,duration)));
     const result = await api("/voice/interpret", {method:"POST", body:form, signal:abort.signal});
-    if (abort.signal.aborted || clipEpoch !== captureEpoch || yolmMode !== "active" || !recordingToken || recordingToken !== token || !voiceAvailable()) {
+    if (abort.signal.aborted || clipEpoch !== captureEpoch || bukiMode !== "active" || !recordingToken || recordingToken !== token || !voiceAvailable()) {
       serviceState("aiState", "Sin verificar");
       return;
     }
@@ -601,7 +601,7 @@ document.addEventListener("visibilitychange", () => {
   if (document.hidden) {
     proposalExecutable = false;
     deviceEpoch++;
-    stopYolm("Micrófono apagado al ocultar la página.");
+    stopBuki("Micrófono apagado al ocultar la página.");
     refreshVoiceControls();
   }
 });
