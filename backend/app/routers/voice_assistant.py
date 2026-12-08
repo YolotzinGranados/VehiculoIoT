@@ -1,0 +1,241 @@
+"""Control invitado temporal y propuesta de órdenes por voz.
+
+El token de invitado no crea cuentas ni modifica RDS. El control se limita a un
+vehículo habilitado para exhibición, una conexión WSS y un lease de corta duración.
+"""
+import asyncio
+import re
+
+from fastapi import APIRouter, File, Form, Header, Request, UploadFile, WebSocket, WebSocketDisconnect
+from fastapi.concurrency import run_in_threadpool
+
+from app.core.config import get_settings
+from app.core.dependencies import get_comando_service, get_db, get_movimiento_service, get_ws_manager
+from app.core.exceptions import ConflictError, ForbiddenError, ServiceUnavailableError, UnauthorizedError
+from app.models.voice import GuestControlSessionIn, GuestMovementIn, VoiceInterpretOut
+from app.repositories.auth_repository import AuthRepository
+from app.services.voice_interpreter import interpret_audio
+from app.websocket import eventos as ev
+from app.websocket.websocket_manager import WebSocketManager
+
+router = APIRouter()
+AUDIO_MIMES = {
+    "audio/webm", "audio/webm;codecs=opus", "audio/ogg", "audio/wav",
+    "audio/x-wav", "audio/mpeg", "audio/mp4", "audio/aac",
+}
+NEGATION_RE = re.compile(r"\b(no|nunca|jamás|jamas|sin)\b", re.I)
+MULTI_RE = re.compile(r"\b(y luego|después|despues|luego|primero|posteriormente)\b", re.I)
+
+
+def _token_from_header(authorization: str | None) -> str:
+    scheme, sep, token = (authorization or "").partition(" ")
+    if not sep or scheme.lower() != "bearer" or not token.strip():
+        raise UnauthorizedError("Se requiere el token temporal de control")
+    return token.strip()
+
+
+def _normal(value: str) -> str:
+    import unicodedata
+    value = unicodedata.normalize("NFD", str(value or "").strip().upper())
+    value = "".join(c for c in value if unicodedata.category(c) != "Mn")
+    return re.sub(r"[ -]+", "_", value)
+
+
+def _assert_guest_vehicle(db, vehicle_id: int):
+    if not AuthRepository(db).can_access_guest_vehicle(vehicle_id):
+        raise ForbiddenError("El vehículo no está habilitado para exhibición")
+
+
+@router.post("/invitado/sesion-control", status_code=201)
+async def crear_sesion_control(
+    datos: GuestControlSessionIn,
+    db=__import__("fastapi").Depends(get_db),
+    request: Request = None,
+):
+    _assert_guest_vehicle(db, datos.id_vehiculo)
+    lease = request.app.state.guest_control
+    return lease.issue(datos.id_vehiculo)
+
+
+@router.delete("/invitado/sesion-control")
+def cerrar_sesion_control(
+    request: Request,
+    authorization: str | None = Header(default=None, alias="Authorization"),
+):
+    token = _token_from_header(authorization)
+    request.app.state.guest_control.release_token(token)
+    return {"mensaje": "Sesión temporal cerrada"}
+
+
+@router.get("/invitado/vehiculos/{id_vehiculo}/comandos")
+async def catalogo_control_invitado(
+    id_vehiculo: int,
+    request: Request,
+    authorization: str | None = Header(default=None, alias="Authorization"),
+    db=__import__("fastapi").Depends(get_db),
+    servicio=__import__("fastapi").Depends(get_comando_service),
+):
+    token = _token_from_header(authorization)
+    request.app.state.guest_control.validate(token, id_vehiculo, require_attached=True)
+    _assert_guest_vehicle(db, id_vehiculo)
+    return await run_in_threadpool(servicio.listar_por_vehiculo, id_vehiculo)
+
+
+@router.post("/invitado/vehiculos/{id_vehiculo}/movimientos", status_code=201)
+async def movimiento_invitado(
+    id_vehiculo: int,
+    datos: GuestMovementIn,
+    request: Request,
+    authorization: str | None = Header(default=None, alias="Authorization"),
+    db=__import__("fastapi").Depends(get_db),
+    servicio=__import__("fastapi").Depends(get_movimiento_service),
+    manager: WebSocketManager = __import__("fastapi").Depends(get_ws_manager),
+):
+    token = _token_from_header(authorization)
+    request.app.state.guest_control.validate(token, id_vehiculo, require_attached=True)
+    _assert_guest_vehicle(db, id_vehiculo)
+    if not manager.listo_para_vehiculo(id_vehiculo):
+        raise ConflictError("La excavadora no está conectada y confirmada para este vehículo")
+    resultado = await run_in_threadpool(
+        servicio.ejecutar, id_vehiculo, datos.id_comando, "ASISTENTE"
+    )
+    notificados = await manager.enviar_a_vehiculo(
+        id_vehiculo,
+        ev.evento(
+            ev.MOVIMIENTO, id_vehiculo,
+            comando=resultado["comando"], codigo=resultado["codigo"],
+            id_comando=resultado["id_comando"], origen=resultado["origen"],
+        ),
+    )
+    return {**resultado, "clientes_notificados": notificados}
+
+
+@router.post("/voice/interpret", response_model=VoiceInterpretOut)
+async def interpretar_voz(
+    request: Request,
+    audio: UploadFile = File(...),
+    provider: str = Form(default="gemini"),
+    duration_ms: int = Form(..., ge=1, le=8000),
+    authorization: str | None = Header(default=None, alias="Authorization"),
+    db=__import__("fastapi").Depends(get_db),
+    servicio=__import__("fastapi").Depends(get_comando_service),
+):
+    token = _token_from_header(authorization)
+    claims = request.app.state.guest_control.validate(
+        token, int(request.app.state.guest_control._decode(token)["vehicle_id"]),
+        require_attached=True,
+    )
+    vehicle_id = int(claims["vehicle_id"])
+    _assert_guest_vehicle(db, vehicle_id)
+
+    mime_type = (audio.content_type or "").lower()
+    if mime_type not in AUDIO_MIMES:
+        raise ConflictError("Formato de audio no admitido")
+    settings = get_settings()
+    raw = await audio.read(settings.voice_max_audio_bytes + 1)
+    if not raw or len(raw) > settings.voice_max_audio_bytes:
+        raise ConflictError("El audio está vacío o supera el límite de 2 MB")
+
+    catalog = await run_in_threadpool(servicio.listar_por_vehiculo, vehicle_id)
+    active = [c for c in catalog if c.get("activo")]
+    if not active:
+        return VoiceInterpretOut(valido=False, mensaje="El vehículo no tiene comandos activos")
+
+    selected_provider = (provider or settings.voice_default_provider).strip().lower()
+    try:
+        proposal = await run_in_threadpool(
+            interpret_audio, raw, mime_type, audio.filename or "voice.webm",
+            selected_provider, active, settings,
+        )
+    except ValueError as exc:
+        raise ConflictError(str(exc)) from exc
+    except Exception as exc:
+        raise ServiceUnavailableError(
+            "No fue posible interpretar el audio. Revisa la configuración del proveedor."
+        ) from exc
+
+    transcript = str(proposal.get("transcripcion") or "").strip()
+    command_name = proposal.get("comando")
+    if (
+        not transcript
+        or not isinstance(command_name, str)
+        or NEGATION_RE.search(transcript)
+        or MULTI_RE.search(transcript)
+    ):
+        return VoiceInterpretOut(
+            valido=False, transcripcion=transcript,
+            mensaje="No se identificó una única orden afirmativa. Inténtalo de nuevo.",
+        )
+
+    command = next((c for c in active if _normal(c["nombre"]) == _normal(command_name)), None)
+    if not command:
+        return VoiceInterpretOut(
+            valido=False, transcripcion=transcript,
+            mensaje="La orden no coincide con un comando activo del catálogo.",
+        )
+
+    return VoiceInterpretOut(
+        valido=True,
+        transcripcion=transcript,
+        comando=command["nombre"],
+        id_comando=int(command["id_comando"]),
+        codigo=int(command["codigo"]),
+        # El firmware aplica la duración configurada para cada comando.
+        duracion_ms=0,
+        mensaje="Propuesta lista. Confirma la orden para ejecutarla; aún no se ha enviado.",
+    )
+
+
+@router.websocket("/invitado/ws/vehiculos/{id_vehiculo}")
+async def websocket_control_invitado(websocket: WebSocket, id_vehiculo: int):
+    app = websocket.app
+    lease = app.state.guest_control
+    manager = app.state.ws_manager
+    protocols = websocket.scope.get("subprotocols", [])
+    token = protocols[1] if len(protocols) >= 2 and protocols[0] == "guest-control" else None
+    if not token:
+        await websocket.close(code=4401)
+        return
+
+    claims = None
+    registered = False
+    try:
+        claims = lease.attach(token, id_vehiculo)
+        await run_in_threadpool(_assert_guest_vehicle, app.state.db, id_vehiculo)
+        await websocket.accept(subprotocol="guest-control")
+        estado_service = __import__(
+            "app.core.dependencies", fromlist=["crear_estado_service"]
+        ).crear_estado_service(app.state.db, app.state.executor)
+        estado = await run_in_threadpool(estado_service.obtener, id_vehiculo)
+        manager.registrar(id_vehiculo, websocket)
+        registered = True
+        await manager.seleccionar_vehiculo(id_vehiculo)
+        await websocket.send_json(ev.evento_estado_inicial(estado))
+
+        while True:
+            remaining = int(claims["exp"]) - int(__import__("time").time())
+            if remaining <= 0:
+                await websocket.close(code=4401)
+                break
+            try:
+                message = await asyncio.wait_for(websocket.receive_text(), timeout=remaining)
+            except asyncio.TimeoutError:
+                await websocket.close(code=4401)
+                break
+            if message.strip().lower() == "ping":
+                lease.validate(token, id_vehiculo, require_attached=True)
+                await run_in_threadpool(_assert_guest_vehicle, app.state.db, id_vehiculo)
+                await websocket.send_json(ev.evento(ev.PONG, id_vehiculo))
+    except WebSocketDisconnect:
+        pass
+    except Exception as exc:
+        code = 4403 if isinstance(exc, ForbiddenError) else 4401 if isinstance(exc, UnauthorizedError) else 4409
+        try:
+            await websocket.close(code=code, reason=str(getattr(exc, "mensaje", "Sesión rechazada"))[:120])
+        except Exception:
+            pass
+    finally:
+        if registered:
+            manager.desconectar(id_vehiculo, websocket)
+        if claims:
+            lease.release(claims["jti"])
