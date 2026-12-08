@@ -51,7 +51,7 @@ class Settings(BaseSettings):
     voice_default_provider: str = "gemini"
     voice_gemini_model: str = "gemini-3.8-flash"
     voice_groq_stt_model: str = "whisper-large-v3-turbo"
-    voice_groq_chat_model: str = "llama-3.3-70b-versatile"
+    voice_groq_chat_model: str = "openai/gpt-oss-120b"
     voice_max_audio_bytes: int = 2_000_000
 
     # Cookies de sesión
