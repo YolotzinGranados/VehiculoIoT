@@ -85,7 +85,7 @@ async function sendCommand(command, isStop = false) {
       method:"POST", headers:{"Content-Type":"application/json"},
       body:JSON.stringify({id_comando:command.id_comando})
     });
-    status(isStop ? "STOP enviado al servidor" : "Orden aceptada por el servidor", command.nombre);
+    status(isStop ? "Solicitud DETENER registrada" : "Orden registrada por API", `${command.nombre}. La confirmación de la API no prueba movimiento físico.`);
   } catch (e) {
     status("No se pudo enviar la orden", e.message);
   } finally {
