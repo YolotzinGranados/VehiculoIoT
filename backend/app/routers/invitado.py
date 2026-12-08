@@ -1,5 +1,5 @@
 """Catálogo y demostraciones limitadas para el perfil invitado."""
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, Request
 from fastapi.concurrency import run_in_threadpool
 
 from app.core.auth import require_roles
@@ -86,6 +86,7 @@ def catalogo(
 async def iniciar_demo_invitado(
     id_vehiculo: int,
     id_demo: int,
+    request: Request,
     db=Depends(get_db),
     servicio: DemoService = Depends(get_demo_service),
     runner: DemoRunner = Depends(get_demo_runner),
@@ -93,6 +94,8 @@ async def iniciar_demo_invitado(
 ):
     if id_vehiculo <= 0 or id_demo <= 0:
         raise ConflictError("Identificadores de vehículo y DEMO inválidos")
+    if request.app.state.guest_control.is_active():
+        raise ConflictError("La placa está reservada por una sesión temporal del asistente")
 
     if not AuthRepository(db).can_access_guest_vehicle(id_vehiculo):
         raise ForbiddenError("Este vehículo no está habilitado para exhibición")
