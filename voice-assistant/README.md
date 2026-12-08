@@ -1,23 +1,76 @@
 # Asistente de voz para excavadora IoT
 
-Aplicación independiente para operar el vehículo 1 mediante botones y órdenes de voz. Se integra con la API FastAPI y el WSS del repositorio; no accede a MySQL desde el navegador.
+Aplicación independiente, sin inicio de sesión visible, para controlar el vehículo configurado (por defecto, vehículo 1) mediante botones y voz. Se integra con la API FastAPI, RDS y el WSS existente. No es una simulación.
 
-## Estado de esta entrega
+## Árbol de archivos
 
-- Sesión de invitado temporal, sin formulario de usuario/contraseña y sin crear cuentas ni escribir filas en RDS.
-- Un único lease de control activo para la única placa ESP8266.
-- Catálogo de comandos leído desde la API; no se fijan IDs de comandos.
-- Botones envían movimientos por REST.
-- Gemini y Groq generan una propuesta; la aplicación no ejecuta hasta que el usuario confirma.
-- STOP usa REST directamente, sin pasar por la interpretación de voz.
-- La aplicación se sirve como contenido estático desde `frontend/`.
+```text
+backend/
+  app/
+    core/config.py
+    main.py
+    models/voice.py
+    routers/voice_assistant.py
+    services/guest_control.py
+    services/voice_interpreter.py
+    websocket/router.py
+    websocket/websocket_manager.py
+  tests/test_guest_control.py
+  requirements.txt
+frontend/
+  voice-assistant/
+    index.html
+    assets/app.js
+    assets/styles.css
+voice-assistant/
+  README.md
+```
 
-## Backend
+## Funcionalidad
 
-Instala las dependencias de `backend/requirements.txt` en el entorno de la API. Configura en el `.env` privado del servidor:
+- Inicio automático de sesión temporal; no pide correo, contraseña ni crea usuarios en RDS.
+- Token firmado de corta duración, restringido a `GUEST_CONTROL_VEHICLE_ID` (por defecto 1).
+- Lease exclusivo de la única placa ESP8266; impide que otras sesiones REST/WSS o DEMOs cambien el vehículo mientras el asistente tiene el control.
+- Catálogo dinámico desde RDS: no se fijan IDs de comandos en el frontend.
+- Solo se exponen comandos activos cuyo nombre esté reconocido por el firmware.
+- Botones manuales envían comandos al backend por REST.
+- Gemini o Groq interpretan el audio y devuelven una propuesta. La voz nunca mueve el vehículo sin confirmación del usuario.
+- DETENER tiene un botón dedicado y se envía directamente por REST, sin pasar por la IA.
+- Grabación desde micrófono: máximo 8 segundos y 2 MB en la interfaz.
+
+## Correspondencia con el firmware
+
+El ESP8266 interpreta el campo `comando` y usa el código numérico para validación de rango. El backend toma el ID y el código del catálogo real de RDS; el frontend no inventa IDs.
+
+| Catálogo / alias admitido | Orden física en firmware |
+|---|---|
+| `AVANZAR` | AVANZAR |
+| `RETROCEDER` | RETROCEDER |
+| `IZQUIERDA`, `GIRAR_IZQUIERDA` | IZQUIERDA |
+| `DERECHA`, `GIRAR_DERECHA` | DERECHA |
+| `SUBIR_PALA`, `SUBIR_BRAZO` | SUBIR_PALA |
+| `BAJAR_PALA`, `BAJAR_BRAZO` | BAJAR_PALA |
+| `PALA_IZQUIERDA`, `ABRIR_PALA` | PALA_IZQUIERDA |
+| `PALA_DERECHA`, `CERRAR_PALA` | PALA_DERECHA |
+| `ENCENDIDO`, `ENCENDER_CONTROL`, `APAGAR_CONTROL`, `ENCENDER`, `APAGAR`, `APAGADO`, `POWER` | ENCENDIDO |
+| `MUTE`, `MUTEAR_SONIDO`, `MUTEAR`, `DESMUTEAR` | MUTE |
+| `VELOCIDAD`, `CAMBIO_VELOCIDAD`, `SUBIR_VELOCIDAD`, `BAJAR_VELOCIDAD`, `AUMENTAR_VELOCIDAD`, `DISMINUIR_VELOCIDAD` | VELOCIDAD |
+| `LUCES`, `ENCENDER_LUCES`, `APAGAR_LUCES` | LUCES |
+| `DETENER`, `DETENER_TODO` | DETENER |
+
+El catálogo de producción debe contener los nombres que correspondan a las órdenes que se desea habilitar. Los IDs y códigos históricos del SQL de ejemplo no se usan como valores fijos.
+
+## Configuración del backend
+
+Desde `backend/`, instala:
+
+```bash
+python -m pip install -r requirements-dev.txt
+```
+
+Agrega estas variables al `.env` privado de la API, conservando las variables RDS y autenticación que ya existen:
 
 ```env
-AUTH_SECRET_KEY=una_clave_larga_aleatoria_de_32_caracteres_o_mas
 GUEST_CONTROL_TTL_SECONDS=600
 GUEST_CONTROL_VEHICLE_ID=1
 GEMINI_API_KEY=
@@ -29,35 +82,72 @@ VOICE_GROQ_CHAT_MODEL=llama-3.3-70b-versatile
 VOICE_MAX_AUDIO_BYTES=2000000
 ```
 
-No coloques estas claves en el frontend, GitHub Pages ni en este README. Gemini/Groq requieren claves y cuotas de sus respectivos proveedores; no se garantiza uso gratuito o ilimitado.
+Las claves de Gemini y Groq permanecen en el servidor. No deben incluirse en JavaScript, GitHub Pages, el repositorio ni en archivos descargables. Ambos proveedores aplican cuotas y precios según la cuenta; no se promete uso gratuito o ilimitado.
 
-## Frontend
+## Ejecución local
 
-Abre `frontend/index.html` desde un hosting HTTPS. El micrófono requiere contexto seguro (HTTPS o localhost). La URL API está configurada en `frontend/assets/app.js` como `https://44.196.22.143:8000`.
+1. Configura el `.env` del backend con RDS, `AUTH_SECRET_KEY` (mínimo 32 caracteres), `ESP8266_WS_TOKEN` y las claves del proveedor.
+2. Ejecuta FastAPI desde `backend/` con un solo worker:
 
-## Endpoints nuevos
+```bash
+uvicorn app.main:app --host 0.0.0.0 --port 8000 --workers 1
+```
 
-- `POST /invitado/sesion-control`: solicita lease temporal para vehículo habilitado para exhibición.
-- `DELETE /invitado/sesion-control`: libera el lease.
-- `GET /invitado/vehiculos/{id}/comandos`: catálogo autorizado para esa sesión.
-- `POST /invitado/vehiculos/{id}/movimientos`: registra y notifica un comando activo.
-- `WS /invitado/ws/vehiculos/{id}`: conexión exclusiva de la sesión invitada.
-- `POST /voice/interpret`: recibe audio y devuelve una propuesta validada; nunca mueve el vehículo.
+3. Sirve `frontend/voice-assistant/` mediante HTTPS o localhost. No abras el HTML como archivo `file://`; el micrófono necesita un contexto seguro.
+4. La interfaz solicita la sesión para el vehículo configurado y espera el evento `dispositivo_listo` del ESP8266.
+5. Prueba primero con el vehículo físicamente inmovilizado y con el área despejada.
+
+La URL de API/WSS de esta versión está configurada en `frontend/voice-assistant/assets/app.js` como `https://44.196.22.143:8000`.
+
+## Endpoints agregados
+
+| Método | Ruta | Función |
+|---|---|---|
+| POST | `/invitado/sesion-control` | Crear lease temporal |
+| DELETE | `/invitado/sesion-control` | Liberar lease |
+| GET | `/invitado/vehiculos/{id}/comandos` | Catálogo permitido para el firmware |
+| POST | `/invitado/vehiculos/{id}/movimientos` | Validar, registrar y notificar una orden |
+| WS | `/invitado/ws/vehiculos/{id}` | Sesión WSS exclusiva |
+| POST | `/voice/interpret` | Interpretar audio y devolver una propuesta, sin ejecutar |
 
 El token se transmite como Bearer en REST y como subprotocolo WSS `guest-control`, nunca en la URL.
 
-## Restricciones operativas importantes
+## Pruebas
 
-1. El lease se mantiene en memoria del proceso. Ejecuta FastAPI con **un solo worker**. Antes de usar múltiples workers/instancias, debe migrarse el lock a Redis u otro almacén compartido.
-2. El vehículo debe estar activo, marcado para exhibición y sin asignación activa en RDS. Esta aplicación no cambia esa configuración.
-3. El vehículo 1 solo podrá abrir sesión si en RDS está habilitado como exhibición y no tiene una asignación activa. No se cambió esa condición ni se modificó RDS.
-4. El ESP8266 debe estar conectado a `/ws/esp8266` y confirmar `vehiculo_configurado`.
-5. El firmware cargado debe configurarse con `PRUEBA_LOCAL_SERIE=false` antes de operación normal; el archivo actual lo tiene en `true` y permite órdenes desde Monitor Serie.
-6. El evento WSS `movimiento` confirma que el backend notificó; no demuestra que el mecanismo físico haya respondido.
-7. El botón DETENER se envía directamente por REST y no pasa por IA. El backend actual no ofrece un canal de prioridad ni ACK físico: no debe considerarse un paro de emergencia certificado. Si se pierde red/API, la orden no puede llegar al servidor.
-8. La interpretación de voz requiere permisos de micrófono y conexión a Internet. El audio se envía al proveedor seleccionado.
-9. El lease y la suite automatizada no prueban movimiento físico. Las pruebas deben ejecutarse contra RDS simulado y el hardware solo en una zona controlada.
+Desde `backend/`:
 
-## Publicación
+```bash
+python -m pytest -q
+python -m compileall -q app scripts tests
+```
 
-Publica únicamente `frontend/` en un hosting HTTPS. No se ha configurado GitHub Pages ni desplegado la API en EC2 desde esta rama. Primero valida los endpoints y el estado real del vehículo 1 en un entorno controlado.
+Se agregó `tests/test_guest_control.py` para validar el alcance del token, exclusividad, conexión y rechazo de tokens alterados. Estas pruebas usan lógica local; no conectan a RDS ni mueven la excavadora.
+
+## Publicación en GitHub Pages
+
+El frontend está dentro de `frontend/voice-assistant/` para quedar bajo la carpeta que el repositorio documenta como frontend publicado. Si GitHub Pages ya publica `frontend/`, la ruta esperada será:
+
+`https://yolotzingranados.github.io/VehiculoIoT/voice-assistant/`
+
+Verifica en **Settings → Pages** cuál carpeta/branch se publica antes de anunciar el enlace. No cambies la fuente de Pages si actualmente publica el sitio principal desde otra configuración. El origen `https://yolotzingranados.github.io` ya está en la lista CORS del backend.
+
+## Despliegue de API en EC2
+
+No se ha desplegado esta rama en EC2. Para hacerlo después de revisar y aprobar el merge:
+
+1. Respaldar el estado actual y actualizar el checkout a la rama aprobada.
+2. Instalar `backend/requirements.txt` en el entorno virtual usado por el servicio.
+3. Agregar las variables anteriores al archivo de entorno privado que ya utiliza el servicio.
+4. Mantener **un solo worker**. El lease y el bloqueo de la placa viven en memoria del proceso; varios workers o instancias podrían otorgar leases simultáneos. Para escalar, primero migrar el lock a Redis/almacén compartido.
+5. Reiniciar el servicio y revisar logs, `/health`, CORS y el handshake WSS.
+6. No habilitar el control físico hasta confirmar en RDS el estado de exhibición del vehículo, el catálogo y la conexión real del ESP8266.
+
+## Condiciones y límites de seguridad
+
+- El endpoint público solo emite una capacidad para el vehículo configurado, y además exige que `can_access_guest_vehicle` lo reconozca como vehículo activo de exhibición y sin asignación activa. Si el vehículo 1 está asignado o no está marcado para exhibición, la sesión será rechazada. Esta rama no modifica esa política ni RDS.
+- El firmware subido tiene `PRUEBA_LOCAL_SERIE=true`; antes de uso normal debe cambiarse a `false` y volver a cargarse. Esta rama no modifica el firmware.
+- El firmware usa una huella TLS fija; la rotación del certificado requiere actualizarla o migrar a validación por CA.
+- El evento WSS confirma que el backend notificó al socket, no que el mecanismo físico haya ejecutado el movimiento. El firmware no envía ACK individual de cada orden.
+- DETENER se envía sin IA, pero el backend actual no dispone de canal de prioridad ni ACK físico. No es un paro de emergencia certificado. Si falla Internet, API o WSS, la orden remota no puede llegar; se mantiene el fail-safe local del firmware.
+- El lease es de proceso y requiere un worker. No es un mecanismo de exclusión distribuido.
+- La IA puede equivocarse. Las órdenes ambiguas, negadas o compuestas se rechazan y toda propuesta de voz requiere confirmación humana.
