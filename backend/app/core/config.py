@@ -43,6 +43,16 @@ class Settings(BaseSettings):
     # Credencial privada de la única placa ESP8266 conectada por WSS
     esp8266_ws_token: Optional[SecretStr] = None
 
+    # Asistente de voz y control temporal invitado
+    guest_control_ttl_seconds: int = 600
+    gemini_api_key: Optional[SecretStr] = None
+    groq_api_key: Optional[SecretStr] = None
+    voice_default_provider: str = "gemini"
+    voice_gemini_model: str = "gemini-2.0-flash"
+    voice_groq_stt_model: str = "whisper-large-v3-turbo"
+    voice_groq_chat_model: str = "llama-3.3-70b-versatile"
+    voice_max_audio_bytes: int = 2_000_000
+
     # Cookies de sesión
     auth_refresh_cookie_name: str = "iot_refresh"
     auth_csrf_cookie_name: str = "iot_csrf"
