@@ -17,6 +17,7 @@ from app.routers import admin, auth, comandos, demos, estado, historial, invitad
 from app.routers import voice_assistant
 from app.services.demo_runner import DemoRunner
 from app.services.guest_control import GuestControlLease
+from app.services.guest_command_gate import GuestCommandGate
 from app.websocket import router as websocket_router
 from app.websocket.websocket_manager import WebSocketManager
 
@@ -44,6 +45,7 @@ async def lifespan(app: FastAPI):
     app.state.ws_manager = manager
     secret = settings.auth_secret_key.get_secret_value() if settings.auth_secret_key else ""
     app.state.guest_control = GuestControlLease(secret, settings.guest_control_ttl_seconds)
+    app.state.guest_command_gate = GuestCommandGate()
     app.state.demo_runner = DemoRunner(db, sp, manager)
     yield
     await app.state.demo_runner.apagar()
