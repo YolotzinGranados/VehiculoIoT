@@ -192,6 +192,9 @@ async def iniciar_demo(
             "Pulsa Conectar y espera la confirmación."
         )
     preparacion = await run_in_threadpool(servicio.preparar_ejecucion, id_vehiculo, id_demo)
+    # Revalidar tras la consulta asíncrona evita una carrera con la reserva del asistente.
+    if request.app.state.guest_control.is_active():
+        raise ConflictError("La placa fue reservada por una sesión temporal del asistente")
     ejecucion = runner.iniciar(id_vehiculo, preparacion)  # 409 si ya hay una DEMO en este vehículo
     return {
         "mensaje": "DEMO aceptada: sigue su avance por WebSocket",
