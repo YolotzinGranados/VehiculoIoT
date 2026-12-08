@@ -5,6 +5,8 @@ let token = null, socket = null, commands = [], stopCommand = null;
 let mediaRecorder = null, mediaStream = null, chunks = [], startedAt = 0, timer = null;
 let proposal = null, ready = false, busy = false, discardRecording = false, interpreting = false;
 let audioContext = null, waveFrame = 0;
+let voiceSession = false, requestingMic = false, recordingSessionToken = null;
+let proposalExecutable = false;
 function logActivity(kind, message) {
   const item = document.createElement("li");
   item.textContent = new Date().toLocaleTimeString("es-MX") + " · " + kind + " · " + message;
@@ -124,11 +126,30 @@ async function releaseToken(accessToken) {
     });
   } catch { /* El servidor libera el lease al cerrar WSS o al vencer el TTL. */ }
 }
+function voiceAvailable() {
+  return voiceSession && !!token && socket?.readyState === WebSocket.OPEN;
+}
+function refreshVoiceControls() {
+  $("recordButton").disabled = !voiceAvailable() || interpreting || requestingMic;
+  $("confirmButton").disabled = !voiceAvailable() || !ready || busy || !proposal || !proposalExecutable;
+}
+function revokeVoiceSession() {
+  voiceSession = false;
+  proposal = null;
+  proposalExecutable = false;
+  showProposal(false);
+  if (mediaRecorder?.state === "recording") {
+    discardRecording = true;
+    mediaRecorder.stop();
+  }
+  refreshVoiceControls();
+}
 function controlsEnabled(value) {
   ready = value;
   document.querySelectorAll("#commandGrid button").forEach(b => b.disabled = !value || busy);
   $("stopButton").disabled = !value || !stopCommand;
-  $("recordButton").disabled = !value;
+  if (!value) proposalExecutable = false;
+  refreshVoiceControls();
 }
 async function startSession() {
   if (token || socket?.readyState === WebSocket.CONNECTING || socket?.readyState === WebSocket.OPEN) return;
@@ -148,12 +169,19 @@ async function startSession() {
       serviceState("wsState", "Conectado", "ok");
       logActivity("WSS", "Conexión del navegador abierta");
       disconnectButton.hidden = false;
-      status("Sesión conectada", "Esperando confirmación de la placa ESP8266…", false);
+      status("Sesión conectada", "Consultando catálogo; la voz no requiere placa física.", false);
+      connectButton.textContent = "Sesión conectada";
+      const currentSocket = socket, currentToken = token;
       try {
         commands = (await api(`/invitado/vehiculos/${VEHICLE_ID}/comandos`)).filter(c => c.activo);
         stopCommand = commands.find(c => ["DETENER", "DETENER_TODO"].includes(c.nombre.trim().toUpperCase())) || null;
         renderCommands();
-      } catch (e) { status("No se pudo cargar el catálogo", e.message); }
+        if (socket === currentSocket && token === currentToken && socket?.readyState === WebSocket.OPEN && $("wsState").textContent === "Conectado") {
+          voiceSession = true;
+          refreshVoiceControls();
+          if (!ready) status("Asistente disponible", "Puedes grabar sin placa. Los movimientos físicos están bloqueados.");
+        }
+      } catch (e) { revokeVoiceSession(); status("No se pudo cargar el catálogo", e.message); }
     };
     socket.onmessage = (event) => {
       let message; try { message = JSON.parse(event.data); } catch { return; }
@@ -163,18 +191,21 @@ async function startSession() {
         status("Excavadora lista", "Control autorizado y conexión con la placa confirmada.", true);
         controlsEnabled(true);
       } else if (message.tipo === "dispositivo_offline" || message.tipo === "dispositivo_desvinculado") {
-        status("Excavadora desconectada", "No se enviarán movimientos hasta recuperar WSS.");
+        status("Excavadora desconectada", "Puedes usar la voz si la sesión sigue activa. Movimientos físicos bloqueados.");
         controlsEnabled(false);
       } else if (message.tipo === "error") {
         status("Error del servidor", message.mensaje || "La sesión fue rechazada.");
+        serviceState("wsState", "Error", "error");
+        revokeVoiceSession();
         controlsEnabled(false);
       } else if (message.tipo === "estado_inicial") {
-        status("Sesión abierta", "Verificando que la placa esté lista…");
+        if (!ready) status("Sesión abierta", "La voz no requiere placa; la placa solo es necesaria para mover.");
       }
     };
     socket.onclose = async () => {
       serviceState("wsState", "Desconectado");
       logActivity("WSS", "Conexión cerrada");
+      revokeVoiceSession();
       controlsEnabled(false);
       const oldToken = token;
       token = null;
@@ -186,6 +217,7 @@ async function startSession() {
     };
     socket.onerror = () => {
       serviceState("wsState", "Error", "error");
+      revokeVoiceSession();
       controlsEnabled(false);
       status("Error de WebSocket", "Comprueba la conexión segura con el servidor.");
     };
@@ -195,11 +227,13 @@ async function startSession() {
     await releaseToken(oldToken);
     connectButton.disabled = false;
     connectButton.textContent = "Intentar de nuevo";
+    revokeVoiceSession();
     status("No fue posible iniciar", e.message);
   }
 }
 $("connectButton").addEventListener("click", startSession);
 $("disconnectButton").addEventListener("click", () => {
+  revokeVoiceSession();
   controlsEnabled(false);
   if (socket && socket.readyState < WebSocket.CLOSING) socket.close(1000, "Sesión cerrada por el usuario");
 });
@@ -248,12 +282,22 @@ $("stopButton").addEventListener("click", () => {
 });
 $("recordButton").addEventListener("click", async () => {
   if (mediaRecorder?.state === "recording") { mediaRecorder.stop(); return; }
-  if (interpreting) return;
+  if (interpreting || requestingMic || !voiceAvailable()) return;
+  requestingMic = true;
+  const captureToken = token;
+  refreshVoiceControls();
   $("heardText").textContent = "Esperando audio…";
   proposal = null;
+  proposalExecutable = false;
   showProposal(false);
   try {
     mediaStream = await navigator.mediaDevices.getUserMedia({audio:true});
+    if (!voiceAvailable() || token !== captureToken) {
+      mediaStream.getTracks().forEach(track => track.stop());
+      mediaStream = null;
+      return;
+    }
+    recordingSessionToken = captureToken;
     chunks = [];
     mediaRecorder = new MediaRecorder(mediaStream);
     mediaRecorder.ondataavailable = e => { if (e.data.size) chunks.push(e.data); };
@@ -271,6 +315,9 @@ $("recordButton").addEventListener("click", async () => {
     mediaStream = null;
     stopWave();
     $("recordStatus").textContent = "No se pudo acceder al micrófono: " + e.message;
+  } finally {
+    requestingMic = false;
+    refreshVoiceControls();
   }
 });
 async function submitAudio() {
@@ -281,17 +328,20 @@ async function submitAudio() {
   recordLabel("Iniciar grabación");
   stopWave();
   $("cancelRecordButton").hidden = true;
-  if (discardRecording) {
+  if (discardRecording || !voiceAvailable() || recordingSessionToken !== token) {
     discardRecording = false;
     chunks = [];
     $("recordStatus").textContent = "Grabación cancelada; no se envió audio.";
     $("heardText").textContent = "Grabación cancelada.";
+    refreshVoiceControls();
     return;
   }
   interpreting = true;
   proposal = null;
   showProposal(false);
-  const recordingToken = token;
+  const recordingToken = recordingSessionToken;
+  const physicallyReadyAtSubmission = ready;
+  refreshVoiceControls();
   $("recordStatus").textContent = "Interpretando audio…";
   $("heardText").textContent = "Interpretando…";
   serviceState("aiState", "Interpretando");
@@ -305,7 +355,7 @@ async function submitAudio() {
     form.append("provider", $("provider").value);
     form.append("duration_ms", String(Math.max(1,duration)));
     const result = await api("/voice/interpret", {method:"POST", body:form});
-    if (!recordingToken || recordingToken !== token || !ready) {
+    if (!recordingToken || recordingToken !== token || !voiceAvailable()) {
       serviceState("aiState", "Sin verificar");
       return;
     }
@@ -317,12 +367,14 @@ async function submitAudio() {
       throw new Error((result.mensaje || "No se reconoció una orden válida.") + heard);
     }
     proposal = result;
+    proposalExecutable = physicallyReadyAtSubmission && ready;
     $("transcript").textContent = result.transcripcion;
     $("proposalCommand").textContent = result.comando;
     $("proposalCode").textContent = result.codigo ?? "No disponible";
     $("proposalJson").textContent = JSON.stringify(result, null, 2);
     showProposal(true);
-    $("recordStatus").textContent = "Propuesta pendiente de confirmación.";
+    $("recordStatus").textContent = proposalExecutable ? "Propuesta pendiente de confirmación." : "Propuesta de prueba: ejecución bloqueada. Graba de nuevo con la placa conectada para mover.";
+    refreshVoiceControls();
   } catch (e) {
     $("recordStatus").textContent = e.message;
     if ($("aiState").textContent === "Interpretando") {
@@ -333,6 +385,7 @@ async function submitAudio() {
     showProposal(false);
   } finally {
     interpreting = false;
+    refreshVoiceControls();
   }
 }
 $("cancelRecordButton").addEventListener("click", () => {
@@ -342,15 +395,18 @@ $("cancelRecordButton").addEventListener("click", () => {
   }
 });
 $("confirmButton").addEventListener("click", async () => {
-  if (!proposal || !ready) return;
+  if (!proposal || !ready || !voiceAvailable() || !proposalExecutable || busy) return;
   const command = commands.find(c => c.id_comando === proposal.id_comando);
   if (!command) return status("Comando vencido", "Actualiza la sesión y el catálogo.");
   showProposal(false);
-  await sendCommand(command);
   proposal = null;
+  proposalExecutable = false;
+  refreshVoiceControls();
+  await sendCommand(command);
 });
-$("rejectButton").addEventListener("click", () => { proposal = null; showProposal(false); $("recordStatus").textContent = "Propuesta descartada."; });
+$("rejectButton").addEventListener("click", () => { proposal = null; proposalExecutable = false; showProposal(false); refreshVoiceControls(); $("recordStatus").textContent = "Propuesta descartada."; });
 window.addEventListener("pagehide", () => {
+  revokeVoiceSession();
   stopWave();
   mediaStream?.getTracks().forEach(track => track.stop());
   if (token) fetch(API + "/invitado/sesion-control", {
