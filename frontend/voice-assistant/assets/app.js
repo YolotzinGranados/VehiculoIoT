@@ -15,7 +15,11 @@ async function api(path, options = {}) {
   if (token) headers.set("Authorization", `Bearer ${token}`);
   const response = await fetch(API + path, {...options, headers, cache:"no-store", mode:"cors", credentials:"omit"});
   const data = await response.json().catch(() => ({}));
-  if (!response.ok) throw new Error(data?.error?.mensaje || data?.detail || `HTTP ${response.status}`);
+  if (!response.ok) {
+    const message = data?.error?.mensaje || data?.detail || `HTTP ${response.status}`;
+    const code = data?.error?.codigo;
+    throw new Error(path === "/voice/interpret" && typeof code === "string" && code.startsWith("GEMINI_") ? `${message} [${code}]` : message);
+  }
   return data;
 }
 async function releaseToken(accessToken) {
