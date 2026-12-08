@@ -7,6 +7,8 @@ ni se requiere una tabla de placas.
 """
 import asyncio
 import logging
+import threading
+import time
 from collections import defaultdict
 from typing import Optional
 
@@ -22,6 +24,8 @@ class WebSocketManager:
         self._dispositivo: Optional[WebSocket] = None
         self._vehiculo_activo: Optional[int] = None
         self._dispositivo_listo = False
+        self._guest_reservation_until = 0.0
+        self._reservation_lock = threading.RLock()
 
     @property
     def vehiculo_activo(self) -> Optional[int]:
@@ -31,11 +35,33 @@ class WebSocketManager:
     def dispositivo_listo(self) -> bool:
         return self._dispositivo_listo
 
-    def registrar(self, id_vehiculo: int, websocket: WebSocket) -> None:
-        """Registra un navegador ya aceptado y autorizado."""
-        self._clientes[id_vehiculo].add(websocket)
+    def _purge_guest_reservation(self) -> None:
+        if self._guest_reservation_until and self._guest_reservation_until <= time.monotonic():
+            self._guest_reservation_until = 0.0
+
+    def reservar_control_invitado(self, ttl_seconds: int) -> bool:
+        """Reserva atómicamente la placa para el asistente si no hay otros navegadores."""
+        with self._reservation_lock:
+            self._purge_guest_reservation()
+            if self._guest_reservation_until or self.total_clientes_globales() > 0:
+                return False
+            self._guest_reservation_until = time.monotonic() + max(60, int(ttl_seconds))
+            return True
+
+    def liberar_control_invitado(self) -> None:
+        with self._reservation_lock:
+            self._guest_reservation_until = 0.0
+
+    def registrar(self, id_vehiculo: int, websocket: WebSocket, guest: bool = False) -> bool:
+        """Registra un navegador autorizado; el lock impide competir con el lease invitado."""
+        with self._reservation_lock:
+            self._purge_guest_reservation()
+            if self._guest_reservation_until and not guest:
+                return False
+            self._clientes[id_vehiculo].add(websocket)
         logger.info("WS navegador conectado al vehículo %s (%s clientes)",
                     id_vehiculo, self.total_clientes(id_vehiculo))
+        return True
 
     def desconectar(self, id_vehiculo: int, websocket: WebSocket) -> None:
         clientes = self._clientes.get(id_vehiculo)
