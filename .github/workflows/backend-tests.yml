@@ -35,5 +35,7 @@ jobs:
         run: python -m pip install -r requirements-dev.txt
       - name: Run backend tests
         run: timeout 180s python -m pytest -vv -s
+      - name: Check voice assistant JavaScript
+        run: node --check ../frontend/voice-assistant/assets/app.js
       - name: Compile backend
         run: python -m compileall -q app scripts tests
