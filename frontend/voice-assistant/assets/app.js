@@ -4,16 +4,109 @@ const $ = (id) => document.getElementById(id);
 let token = null, socket = null, commands = [], stopCommand = null;
 let mediaRecorder = null, mediaStream = null, chunks = [], startedAt = 0, timer = null;
 let proposal = null, ready = false, busy = false, discardRecording = false, interpreting = false;
+let audioContext = null, waveFrame = 0;
+function logActivity(kind, message) {
+  const item = document.createElement("li");
+  item.textContent = new Date().toLocaleTimeString("es-MX") + " · " + kind + " · " + message;
+  const list = $("activityLog");
+  list.prepend(item);
+  while (list.children.length > 40) list.lastElementChild.remove();
+}
+function serviceState(id, text, state = "") {
+  $(id).textContent = text;
+  $(id).dataset.state = state;
+}
+function showProposal(visible) {
+  $("proposal").hidden = !visible;
+  $("proposalEmpty").hidden = visible;
+}
+function idleWave() {
+  const canvas = $("waveform"), ctx = canvas.getContext("2d");
+  if (!ctx) return;
+  ctx.clearRect(0, 0, canvas.width, canvas.height);
+  ctx.fillStyle = "#73859e";
+  for (let x = 4; x < canvas.width; x += 10) ctx.fillRect(x, canvas.height / 2 - 1, 4, 2);
+}
+function stopWave() {
+  cancelAnimationFrame(waveFrame);
+  waveFrame = 0;
+  if (audioContext) audioContext.close().catch(() => {});
+  audioContext = null;
+  $("recordButton").classList.remove("recording");
+  idleWave();
+}
+function startWave(stream) {
+  stopWave();
+  $("recordButton").classList.add("recording");
+  try {
+    const AudioCtx = window.AudioContext || window.webkitAudioContext;
+    if (!AudioCtx) return;
+    audioContext = new AudioCtx();
+    audioContext.resume().catch(() => {});
+    const analyser = audioContext.createAnalyser();
+    analyser.fftSize = 256;
+    audioContext.createMediaStreamSource(stream).connect(analyser);
+    const samples = new Uint8Array(analyser.fftSize);
+    const canvas = $("waveform"), ctx = canvas.getContext("2d");
+    if (!ctx) return;
+    const draw = () => {
+      analyser.getByteTimeDomainData(samples);
+      ctx.clearRect(0, 0, canvas.width, canvas.height);
+      ctx.strokeStyle = "#a3e635";
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      samples.forEach((sample, i) => {
+        const x = i * canvas.width / (samples.length - 1), y = sample * canvas.height / 256;
+        if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+      });
+      ctx.stroke();
+      waveFrame = requestAnimationFrame(draw);
+    };
+    draw();
+  } catch { stopWave(); }
+}
+function recordLabel(text) {
+  $("recordLabel").textContent = text;
+  $("recordButton").setAttribute("aria-label", text);
+}
+function commandSymbol(name) {
+  const key = String(name).toUpperCase();
+  if (/PALA|BRAZO/.test(key)) return /BAJAR|CERRAR|DERECHA/.test(key) ? "↘" : "↗";
+  if (/AVANZAR/.test(key)) return "↑";
+  if (/RETROCEDER/.test(key)) return "↓";
+  if (/IZQUIERDA/.test(key)) return "←";
+  if (/DERECHA/.test(key)) return "→";
+  if (/LUZ|LUCES/.test(key)) return "☼";
+  if (/MUTE|SONIDO/.test(key)) return "♪";
+  if (/VELOCIDAD/.test(key)) return "◴";
+  if (/ENCEND|APAG|POWER/.test(key)) return "⏻";
+  return "◇";
+}
+idleWave();
+logActivity("Sistema", "Preparado. Esperando conexión.");
 
 function status(text, detail = "", ok = false) {
   $("statusText").textContent = text;
   $("detailText").textContent = detail;
   $("statusDot").classList.toggle("ready", ok);
+  logActivity("Sesión", text);
 }
 async function api(path, options = {}) {
   const headers = new Headers(options.headers || {});
   if (token) headers.set("Authorization", `Bearer ${token}`);
-  const response = await fetch(API + path, {...options, headers, cache:"no-store", mode:"cors", credentials:"omit"});
+  const started = performance.now();
+  let response;
+  try {
+    response = await fetch(API + path, {...options, headers, cache:"no-store", mode:"cors", credentials:"omit"});
+  } catch (error) {
+    serviceState("apiState", "Sin respuesta", "error");
+    $("apiLatency").textContent = "— ms";
+    logActivity("HTTP", "Sin respuesta: " + path);
+    throw error;
+  }
+  serviceState("apiState", response.ok ? "Respuesta OK" : "HTTP " + response.status, response.ok ? "ok" : "error");
+  $("apiLatency").textContent = Math.round(performance.now() - started) + " ms";
+  logActivity("HTTP", (options.method || "GET") + " " + path + " · " + response.status);
   const data = await response.json().catch(() => ({}));
   if (!response.ok) {
     const message = data?.error?.mensaje || data?.detail || `HTTP ${response.status}`;
@@ -52,6 +145,8 @@ async function startSession() {
     token = session.access_token;
     socket = new WebSocket("wss://44.196.22.143:8000" + session.websocket, ["guest-control", token]);
     socket.onopen = async () => {
+      serviceState("wsState", "Conectado", "ok");
+      logActivity("WSS", "Conexión del navegador abierta");
       disconnectButton.hidden = false;
       status("Sesión conectada", "Esperando confirmación de la placa ESP8266…", false);
       try {
@@ -62,6 +157,8 @@ async function startSession() {
     };
     socket.onmessage = (event) => {
       let message; try { message = JSON.parse(event.data); } catch { return; }
+      if (message.id_vehiculo != null && message.id_vehiculo !== VEHICLE_ID) return;
+      logActivity("WSS", String(message.tipo || "Evento recibido"));
       if (message.tipo === "dispositivo_listo" && message.id_vehiculo === VEHICLE_ID) {
         status("Excavadora lista", "Control autorizado y conexión con la placa confirmada.", true);
         controlsEnabled(true);
@@ -76,6 +173,8 @@ async function startSession() {
       }
     };
     socket.onclose = async () => {
+      serviceState("wsState", "Desconectado");
+      logActivity("WSS", "Conexión cerrada");
       controlsEnabled(false);
       const oldToken = token;
       token = null;
@@ -86,6 +185,7 @@ async function startSession() {
       status("Sesión cerrada", "Puedes volver a conectar cuando la placa esté disponible.");
     };
     socket.onerror = () => {
+      serviceState("wsState", "Error", "error");
       controlsEnabled(false);
       status("Error de WebSocket", "Comprueba la conexión segura con el servidor.");
     };
@@ -108,8 +208,14 @@ function renderCommands() {
   for (const command of commands) {
     if (command.id_comando === stopCommand?.id_comando) continue;
     const button = document.createElement("button");
-    button.textContent = command.nombre.replaceAll("_"," ");
-    button.disabled = !ready;
+    const symbol = document.createElement("span");
+    symbol.className = "command-symbol";
+    symbol.setAttribute("aria-hidden", "true");
+    symbol.textContent = commandSymbol(command.nombre);
+    const label = document.createElement("span");
+    label.textContent = command.nombre.replaceAll("_", " ");
+    button.append(symbol, label);
+    button.disabled = !ready || busy;
     button.addEventListener("click", () => sendCommand(command));
     grid.append(button);
   }
@@ -143,8 +249,9 @@ $("stopButton").addEventListener("click", () => {
 $("recordButton").addEventListener("click", async () => {
   if (mediaRecorder?.state === "recording") { mediaRecorder.stop(); return; }
   if (interpreting) return;
+  $("heardText").textContent = "Esperando audio…";
   proposal = null;
-  $("proposal").hidden = true;
+  showProposal(false);
   try {
     mediaStream = await navigator.mediaDevices.getUserMedia({audio:true});
     chunks = [];
@@ -155,10 +262,14 @@ $("recordButton").addEventListener("click", async () => {
     discardRecording = false;
     mediaRecorder.start();
     $("cancelRecordButton").hidden = false;
-    $("recordButton").textContent = "Detener grabación";
+    recordLabel("Detener grabación");
+    startWave(mediaStream);
     $("recordStatus").textContent = "Grabando… máximo 8 segundos";
     timer = setTimeout(() => { if (mediaRecorder?.state === "recording") mediaRecorder.stop(); }, 8000);
   } catch (e) {
+    mediaStream?.getTracks().forEach(track => track.stop());
+    mediaStream = null;
+    stopWave();
     $("recordStatus").textContent = "No se pudo acceder al micrófono: " + e.message;
   }
 });
@@ -167,19 +278,23 @@ async function submitAudio() {
   const duration = Math.min(8000, Date.now() - startedAt);
   mediaStream?.getTracks().forEach(track => track.stop());
   mediaStream = null;
-  $("recordButton").textContent = "Iniciar grabación";
+  recordLabel("Iniciar grabación");
+  stopWave();
   $("cancelRecordButton").hidden = true;
   if (discardRecording) {
     discardRecording = false;
     chunks = [];
     $("recordStatus").textContent = "Grabación cancelada; no se envió audio.";
+    $("heardText").textContent = "Grabación cancelada.";
     return;
   }
   interpreting = true;
   proposal = null;
-  $("proposal").hidden = true;
+  showProposal(false);
   const recordingToken = token;
   $("recordStatus").textContent = "Interpretando audio…";
+  $("heardText").textContent = "Interpretando…";
+  serviceState("aiState", "Interpretando");
   try {
     const mime = mediaRecorder.mimeType || "audio/webm";
     const blob = new Blob(chunks, {type:mime});
@@ -190,7 +305,13 @@ async function submitAudio() {
     form.append("provider", $("provider").value);
     form.append("duration_ms", String(Math.max(1,duration)));
     const result = await api("/voice/interpret", {method:"POST", body:form});
-    if (!recordingToken || recordingToken !== token || !ready) return;
+    if (!recordingToken || recordingToken !== token || !ready) {
+      serviceState("aiState", "Sin verificar");
+      return;
+    }
+    $("heardText").textContent = result.transcripcion || "No se detectó transcripción.";
+    serviceState("aiState", result.valido ? "Propuesta válida" : "Orden rechazada", result.valido ? "ok" : "");
+    logActivity("IA", result.valido ? "Propuesta válida; sin ejecutar" : "Propuesta rechazada");
     if (!result.valido) {
       const heard = result.transcripcion ? ` Escuché: «${result.transcripcion}».` : "";
       throw new Error((result.mensaje || "No se reconoció una orden válida.") + heard);
@@ -198,11 +319,18 @@ async function submitAudio() {
     proposal = result;
     $("transcript").textContent = result.transcripcion;
     $("proposalCommand").textContent = result.comando;
-    $("proposal").hidden = false;
+    $("proposalCode").textContent = result.codigo ?? "No disponible";
+    $("proposalJson").textContent = JSON.stringify(result, null, 2);
+    showProposal(true);
     $("recordStatus").textContent = "Propuesta pendiente de confirmación.";
   } catch (e) {
     $("recordStatus").textContent = e.message;
-    $("proposal").hidden = true;
+    if ($("aiState").textContent === "Interpretando") {
+      serviceState("aiState", "Error", "error");
+      $("heardText").textContent = "Sin transcripción disponible.";
+      logActivity("IA", "Interpretación no disponible");
+    }
+    showProposal(false);
   } finally {
     interpreting = false;
   }
@@ -217,12 +345,13 @@ $("confirmButton").addEventListener("click", async () => {
   if (!proposal || !ready) return;
   const command = commands.find(c => c.id_comando === proposal.id_comando);
   if (!command) return status("Comando vencido", "Actualiza la sesión y el catálogo.");
-  $("proposal").hidden = true;
+  showProposal(false);
   await sendCommand(command);
   proposal = null;
 });
-$("rejectButton").addEventListener("click", () => { proposal = null; $("proposal").hidden = true; $("recordStatus").textContent = "Propuesta descartada."; });
+$("rejectButton").addEventListener("click", () => { proposal = null; showProposal(false); $("recordStatus").textContent = "Propuesta descartada."; });
 window.addEventListener("pagehide", () => {
+  stopWave();
   mediaStream?.getTracks().forEach(track => track.stop());
   if (token) fetch(API + "/invitado/sesion-control", {
     method:"DELETE", headers:{Authorization:`Bearer ${token}`}, keepalive:true, mode:"cors"
