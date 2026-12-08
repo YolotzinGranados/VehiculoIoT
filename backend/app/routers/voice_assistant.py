@@ -15,7 +15,7 @@ from app.core.dependencies import crear_estado_service, get_comando_service, get
 from app.core.exceptions import ConflictError, ForbiddenError, ServiceUnavailableError, UnauthorizedError
 from app.models.voice import GuestControlSessionIn, GuestMovementIn, VoiceInterpretOut
 from app.repositories.auth_repository import AuthRepository
-from app.services.voice_interpreter import GeminiVoiceError, interpret_audio
+from app.services.voice_interpreter import GeminiVoiceError, GroqVoiceError, _groq_alias, interpret_audio
 from app.websocket import eventos as ev
 from app.websocket.websocket_manager import WebSocketManager
 
@@ -89,7 +89,7 @@ def _normal(value: str) -> str:
     return re.sub(r"[ -]+", "_", value)
 
 def _es_comando_toggle(command_name: str) -> bool:
-    """Los botones de pulso alternan estado; sin telemetría no son órdenes de voz seguras."""
+    """Identifica botones de pulso cuyo estado actual no se conoce."""
     return _normal(command_name) in TOGGLE_COMMANDS
 
 
@@ -264,7 +264,7 @@ async def interpretar_voz(
             interpret_audio, raw, mime_type, audio.filename or "voice.webm",
             selected_provider, active, settings,
         )
-    except GeminiVoiceError:
+    except (GeminiVoiceError, GroqVoiceError):
         raise
     except ValueError as exc:
         raise ConflictError(str(exc)) from exc
@@ -278,17 +278,17 @@ async def interpretar_voz(
     command_name = proposal.get("comando")
     if not transcript:
         return VoiceInterpretOut(valido=False, mensaje="No se detectó voz en el audio. Revisa el micrófono.")
-    if not _es_orden_unica_afirmativa(transcript):
+    if proposal.get("audio_incierto"):
+        return VoiceInterpretOut(valido=False, transcripcion=transcript,
+                                 mensaje="Audio poco fiable o posible silencio. Graba nuevamente en un lugar tranquilo.")
+    # Ambos proveedores deben coincidir con una frase completa del vocabulario.
+    # Permite repetir exactamente una instrucción, pero nunca ejecutar varias.
+    alias = _groq_alias(transcript, active)
+    if not alias or not isinstance(command_name, str) or _normal(alias) != _normal(command_name):
         return VoiceInterpretOut(
             valido=False, transcripcion=transcript,
             mensaje="No se identificó una única orden afirmativa. Inténtalo de nuevo.",
         )
-    if not isinstance(command_name, str):
-        return VoiceInterpretOut(
-            valido=False, transcripcion=transcript,
-            mensaje="Se detectó voz, pero no una orden reconocida del catálogo. Prueba una instrucción breve.",
-        )
-
     command = next((c for c in active if _normal(c["nombre"]) == _normal(command_name)), None)
     if not command:
         return VoiceInterpretOut(
@@ -296,14 +296,10 @@ async def interpretar_voz(
             mensaje="La orden no coincide con un comando activo del catálogo.",
         )
 
-    if _es_comando_toggle(command["nombre"]):
-        return VoiceInterpretOut(
-            valido=False, transcripcion=transcript,
-            mensaje=(
-                "Ese botón alterna su estado y el firmware no informa si está encendido o apagado. "
-                "Usa el control manual para evitar invertir el estado por error."
-            ),
-        )
+    toggle = _es_comando_toggle(command["nombre"])
+    if toggle and _normal(command["nombre"]) not in {"LUCES", "MUTE", "VELOCIDAD", "ENCENDIDO"}:
+        return VoiceInterpretOut(valido=False, transcripcion=transcript,
+                                 mensaje="Esta variante de alternancia no está habilitada por voz.")
 
     return VoiceInterpretOut(
         valido=True,
@@ -313,7 +309,7 @@ async def interpretar_voz(
         codigo=int(command["codigo"]),
         # El firmware aplica la duración configurada para cada comando.
         duracion_ms=0,
-        mensaje="Propuesta lista. Confirma la orden para ejecutarla; aún no se ha enviado.",
+        mensaje=("Advertencia: este comando alterna el estado actual, que es desconocido. Confirma solo si deseas alternarlo." if toggle else "Propuesta lista. Confirma la orden para ejecutarla; aún no se ha enviado."),
     )
 
 
