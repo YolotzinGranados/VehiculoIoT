@@ -91,8 +91,9 @@ def cerrar_sesion_control(
     authorization: str | None = Header(default=None, alias="Authorization"),
 ):
     token = _token_from_header(authorization)
-    request.app.state.guest_control.release_token(token)
-    request.app.state.ws_manager.liberar_control_invitado()
+    released = request.app.state.guest_control.release_token(token)
+    if released:
+        request.app.state.ws_manager.liberar_control_invitado()
     return {"mensaje": "Sesión temporal cerrada"}
 
 
@@ -106,7 +107,7 @@ async def catalogo_control_invitado(
 ):
     token = _token_from_header(authorization)
     request.app.state.guest_control.validate(token, id_vehiculo, require_attached=True)
-    _assert_guest_vehicle(db, id_vehiculo)
+    await run_in_threadpool(_assert_guest_vehicle, db, id_vehiculo)
     catalog = await run_in_threadpool(servicio.listar_por_vehiculo, id_vehiculo)
     return [command for command in catalog if _firmware_compatible(command)]
 
@@ -124,7 +125,7 @@ async def movimiento_invitado(
 ):
     token = _token_from_header(authorization)
     request.app.state.guest_control.validate(token, id_vehiculo, require_attached=True)
-    _assert_guest_vehicle(db, id_vehiculo)
+    await run_in_threadpool(_assert_guest_vehicle, db, id_vehiculo)
     comandos = await run_in_threadpool(catalogo.listar_por_vehiculo, id_vehiculo)
     seleccionado = next((c for c in comandos if int(c["id_comando"]) == datos.id_comando), None)
     if not seleccionado or not _firmware_compatible(seleccionado):
@@ -158,7 +159,7 @@ async def interpretar_voz(
     token = _token_from_header(authorization)
     claims = request.app.state.guest_control.validate_token(token, require_attached=True)
     vehicle_id = int(claims["vehicle_id"])
-    _assert_guest_vehicle(db, vehicle_id)
+    await run_in_threadpool(_assert_guest_vehicle, db, vehicle_id)
 
     mime_type = (audio.content_type or "").lower()
     if mime_type not in AUDIO_MIMES:
