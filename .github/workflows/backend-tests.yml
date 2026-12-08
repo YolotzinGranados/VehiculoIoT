@@ -7,6 +7,7 @@ on:
       - feature/voice-assistant-guest-control
     paths:
       - "backend/**"
+      - "frontend/voice-assistant/**"
       - ".github/workflows/backend-tests.yml"
   pull_request:
     paths:
