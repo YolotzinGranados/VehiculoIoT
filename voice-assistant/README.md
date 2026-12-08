@@ -49,11 +49,13 @@ El token se transmite como Bearer en REST y como subprotocolo WSS `guest-control
 
 1. El lease se mantiene en memoria del proceso. Ejecuta FastAPI con **un solo worker**. Antes de usar múltiples workers/instancias, debe migrarse el lock a Redis u otro almacén compartido.
 2. El vehículo debe estar activo, marcado para exhibición y sin asignación activa en RDS. Esta aplicación no cambia esa configuración.
-3. El ESP8266 debe estar conectado a `/ws/esp8266` y confirmar `vehiculo_configurado`.
-4. El evento WSS `movimiento` confirma que el backend notificó; no demuestra que el mecanismo físico haya respondido.
-5. STOP por Internet no es un paro de emergencia certificado. Si se pierde red/API, la orden no puede llegar al servidor.
-6. La interpretación de voz requiere permisos de micrófono y conexión a Internet. El audio se envía al proveedor seleccionado.
-7. La suite automatizada usa RDS simulado. No se debe validar movimiento físico en pruebas automatizadas.
+3. El vehículo 1 solo podrá abrir sesión si en RDS está habilitado como exhibición y no tiene una asignación activa. No se cambió esa condición ni se modificó RDS.
+4. El ESP8266 debe estar conectado a `/ws/esp8266` y confirmar `vehiculo_configurado`.
+5. El firmware cargado debe configurarse con `PRUEBA_LOCAL_SERIE=false` antes de operación normal; el archivo actual lo tiene en `true` y permite órdenes desde Monitor Serie.
+6. El evento WSS `movimiento` confirma que el backend notificó; no demuestra que el mecanismo físico haya respondido.
+7. El botón DETENER se envía directamente por REST y no pasa por IA. El backend actual no ofrece un canal de prioridad ni ACK físico: no debe considerarse un paro de emergencia certificado. Si se pierde red/API, la orden no puede llegar al servidor.
+8. La interpretación de voz requiere permisos de micrófono y conexión a Internet. El audio se envía al proveedor seleccionado.
+9. El lease y la suite automatizada no prueban movimiento físico. Las pruebas deben ejecutarse contra RDS simulado y el hardware solo en una zona controlada.
 
 ## Publicación
 
