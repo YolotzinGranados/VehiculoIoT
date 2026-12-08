@@ -63,6 +63,7 @@ def _groq(audio: bytes, mime_type: str, filename: str, catalog: list[dict],
     transcription = client.audio.transcriptions.create(
         file=(filename, audio),
         model=stt_model,
+        language="es",
         response_format="json",
     )
     transcript = str(getattr(transcription, "text", "") or "").strip()
