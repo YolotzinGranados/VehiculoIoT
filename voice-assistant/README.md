@@ -12,10 +12,12 @@ backend/
     models/voice.py
     routers/voice_assistant.py
     services/guest_control.py
+    services/guest_command_gate.py
     services/voice_interpreter.py
     websocket/router.py
     websocket/websocket_manager.py
   tests/test_guest_control.py
+  tests/test_guest_command_gate.py
   requirements.txt
 frontend/
   voice-assistant/
@@ -36,7 +38,7 @@ backend/.env.example
 - Solo se exponen comandos activos cuyo nombre esté reconocido por el firmware.
 - Botones manuales envían comandos al backend por REST.
 - Gemini o Groq interpretan el audio y devuelven una propuesta. La voz nunca mueve el vehículo sin confirmación del usuario.
-- DETENER tiene un botón dedicado y se envía directamente por REST, sin pasar por la IA.
+- DETENER tiene un botón dedicado y se envía directamente por REST, sin pasar por la IA. La compuerta del servidor lo coloca por delante de movimientos pendientes; la orden en curso termina primero.
 - Grabación desde micrófono: máximo 8 segundos y 2 MB en la interfaz.
 
 ## Correspondencia con el firmware
@@ -122,7 +124,7 @@ python -m pytest -q
 python -m compileall -q app scripts tests
 ```
 
-Se agregó `tests/test_guest_control.py` para validar el alcance del token, exclusividad, conexión y rechazo de tokens alterados. Estas pruebas usan lógica local; no conectan a RDS ni mueven la excavadora.
+Se agregaron `tests/test_guest_control.py` y `tests/test_guest_command_gate.py` para validar alcance del token, exclusividad, conexión, rechazo de tokens alterados y prioridad de DETENER. Estas pruebas usan lógica local; no conectan a RDS ni mueven la excavadora.
 
 ## Publicación en GitHub Pages
 
