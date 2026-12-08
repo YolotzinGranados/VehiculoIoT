@@ -18,6 +18,15 @@ async function api(path, options = {}) {
   if (!response.ok) throw new Error(data?.error?.mensaje || data?.detail || `HTTP ${response.status}`);
   return data;
 }
+async function releaseToken(accessToken) {
+  if (!accessToken) return;
+  try {
+    await fetch(API + "/invitado/sesion-control", {
+      method:"DELETE", headers:{Authorization:`Bearer ${accessToken}`},
+      cache:"no-store", mode:"cors", credentials:"omit", keepalive:true
+    });
+  } catch { /* El servidor libera el lease al cerrar WSS o al vencer el TTL. */ }
+}
 function controlsEnabled(value) {
   ready = value;
   document.querySelectorAll("#commandGrid button").forEach(b => b.disabled = !value || busy);
@@ -25,6 +34,12 @@ function controlsEnabled(value) {
   $("recordButton").disabled = !value;
 }
 async function startSession() {
+  if (token || socket?.readyState === WebSocket.CONNECTING || socket?.readyState === WebSocket.OPEN) return;
+  const connectButton = $("connectButton");
+  const disconnectButton = $("disconnectButton");
+  connectButton.disabled = true;
+  connectButton.textContent = "Conectando…";
+  status("Solicitando sesión temporal", "No se activará el micrófono hasta que pulses grabar.");
   try {
     const session = await api("/invitado/sesion-control", {
       method:"POST", headers:{"Content-Type":"application/json"},
@@ -33,6 +48,7 @@ async function startSession() {
     token = session.access_token;
     socket = new WebSocket("wss://44.196.22.143:8000" + session.websocket, ["guest-control", token]);
     socket.onopen = async () => {
+      disconnectButton.hidden = false;
       status("Sesión conectada", "Esperando confirmación de la placa ESP8266…", false);
       try {
         commands = (await api(`/invitado/vehiculos/${VEHICLE_ID}/comandos`)).filter(c => c.activo);
@@ -55,16 +71,34 @@ async function startSession() {
         status("Sesión abierta", "Verificando que la placa esté lista…");
       }
     };
-    socket.onclose = () => {
+    socket.onclose = async () => {
       controlsEnabled(false);
-      if (token) api("/invitado/sesion-control", {method:"DELETE"}).catch(() => {});
-      status("Sesión cerrada", "Recarga la página para solicitar una nueva sesión.");
+      const oldToken = token;
+      token = null;
+      await releaseToken(oldToken);
+      disconnectButton.hidden = true;
+      connectButton.disabled = false;
+      connectButton.textContent = "Conectar de nuevo";
+      status("Sesión cerrada", "Puedes volver a conectar cuando la placa esté disponible.");
     };
-    socket.onerror = () => { controlsEnabled(false); status("Error de WebSocket", "Comprueba la conexión segura con el servidor."); };
+    socket.onerror = () => {
+      controlsEnabled(false);
+      status("Error de WebSocket", "Comprueba la conexión segura con el servidor.");
+    };
   } catch (e) {
+    const oldToken = token;
+    token = null;
+    await releaseToken(oldToken);
+    connectButton.disabled = false;
+    connectButton.textContent = "Intentar de nuevo";
     status("No fue posible iniciar", e.message);
   }
 }
+$("connectButton").addEventListener("click", startSession);
+$("disconnectButton").addEventListener("click", () => {
+  controlsEnabled(false);
+  if (socket && socket.readyState < WebSocket.CLOSING) socket.close(1000, "Sesión cerrada por el usuario");
+});
 function renderCommands() {
   const grid = $("commandGrid"); grid.replaceChildren();
   for (const command of commands) {
