@@ -81,11 +81,16 @@ async function sendCommand(command, isStop = false) {
   if (!token || !ready || (!isStop && busy)) return;
   if (!isStop) { busy = true; controlsEnabled(true); }
   try {
-    await api(`/invitado/vehiculos/${VEHICLE_ID}/movimientos`, {
+    const result = await api(`/invitado/vehiculos/${VEHICLE_ID}/movimientos`, {
       method:"POST", headers:{"Content-Type":"application/json"},
       body:JSON.stringify({id_comando:command.id_comando})
     });
-    status(isStop ? "Solicitud DETENER registrada" : "Orden registrada por API", `${command.nombre}. La confirmación de la API no prueba movimiento físico.`);
+    if (isStop) {
+      const persistence = result.estado_persistido === false ? " No se pudo guardar el estado en RDS." : "";
+      status("Evento DETENER enviado a la placa", `Sin confirmación física individual.${persistence}`);
+    } else {
+      status("Orden registrada por API", `${command.nombre}. La confirmación de la API no prueba movimiento físico.`);
+    }
   } catch (e) {
     status("No se pudo enviar la orden", e.message);
   } finally {
