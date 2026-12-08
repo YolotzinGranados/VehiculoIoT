@@ -12,6 +12,7 @@ on:
   pull_request:
     paths:
       - "backend/**"
+      - "frontend/voice-assistant/**"
       - ".github/workflows/backend-tests.yml"
 
 permissions:
