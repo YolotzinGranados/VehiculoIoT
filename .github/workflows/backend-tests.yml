@@ -39,5 +39,9 @@ jobs:
         run: timeout 180s python -m pytest -vv -s
       - name: Check voice assistant JavaScript
         run: node --check ../frontend/voice-assistant/assets/app.js
+      - name: Test SOL local audio and activation
+        run: node --test ../frontend/voice-assistant/tests/sol-vosk.test.cjs
+      - name: Verify SOL Vosk deployment assets
+        run: bash ../frontend/voice-assistant/scripts/prepare-vosk.sh /tmp/sol-vosk-assets
       - name: Compile backend
         run: python -m compileall -q app scripts tests

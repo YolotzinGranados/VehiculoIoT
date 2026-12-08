@@ -2,16 +2,16 @@ const API = "https://44.196.22.143:8000";
 const VEHICLE_ID = 1;
 const $ = (id) => document.getElementById(id);
 let token = null, socket = null, commands = [], stopCommand = null;
-let mediaRecorder = null, mediaStream = null, chunks = [], startedAt = 0, timer = null;
-let proposal = null, ready = false, busy = false, discardRecording = false, interpreting = false;
+let mediaStream = null, voskModel = null, pcmNode = null, pcmSource = null, pcmMute = null;
+let pcmClip = null, pcmLead = [], pcmLeadSamples = 0, modelLoadCancel = null;
+let proposal = null, ready = false, busy = false, interpreting = false;
 let audioContext = null, waveFrame = 0;
-let voiceSession = false, requestingMic = false, recordingSessionToken = null;
+let voiceSession = false, requestingMic = false;
 let proposalExecutable = false;
 let pendingTest = null;
 let deviceEpoch = 0;
 let solMode = "off", recognizer = null, listenEpoch = 0, captureEpoch = 0;
-let recognitionRestart = null, restartCount = 0, approvedClip = false;
-let recognitionFinalSeen = false, requestAbort = null;
+let requestAbort = null;
 let groqRequests = 0;
 function diag(id, value) { $(id).textContent = String(value); }
 function diagEvent(value) {
@@ -58,9 +58,7 @@ function clearSolProposal() {
   proposal = null; proposalExecutable = false; showProposal(false);
 }
 function discardClip() {
-  approvedClip = false; discardRecording = true;
-  clearTimeout(timer);
-  if (mediaRecorder?.state === "recording") mediaRecorder.stop();
+  pcmClip = null; pcmLead = []; pcmLeadSamples = 0;
 }
 function sleepSol() {
   captureEpoch++;
@@ -71,11 +69,16 @@ function sleepSol() {
 }
 function stopSol(detail = "Micrófono apagado.") {
   listenEpoch++; captureEpoch++;
-  clearTimeout(recognitionRestart);
   requestAbort?.abort();
   discardClip(); clearSolProposal();
-  const old = recognizer; recognizer = null;
-  if (old) { try { old.abort(); } catch {} }
+  const cancel = modelLoadCancel; modelLoadCancel = null; if (cancel) cancel();
+  recognizer = null;
+  if (pcmNode) { pcmNode.onaudioprocess = null; try { pcmNode.disconnect(); } catch {} }
+  if (pcmSource) { try { pcmSource.disconnect(); } catch {} }
+  if (pcmMute) { try { pcmMute.disconnect(); } catch {} }
+  pcmNode = pcmSource = pcmMute = null;
+  const oldModel = voskModel; voskModel = null;
+  if (oldModel) { try { oldModel.terminate(); } catch {} }
   mediaStream?.getTracks().forEach(t => t.stop()); mediaStream = null;
   stopWave();
   diag("diagEngine","Detenido"); diag("diagAudio","Inactivo"); diag("diagSpeech","Inactiva"); diag("diagLevel","—");
@@ -83,112 +86,130 @@ function stopSol(detail = "Micrófono apagado.") {
   setSolMode("off", detail);
   refreshVoiceControls();
 }
-function beginSolClip() {
-  if (solMode !== "active" || !voiceAvailable() || interpreting || pendingTest || document.hidden || !mediaStream || mediaRecorder?.state === "recording" || mediaRecorder?.state === "inactive") return;
-  clearSolProposal();
-  approvedClip = false; discardRecording = false;
-  const clipEpoch = captureEpoch, clipToken = token;
-  const recorder = new MediaRecorder(mediaStream);
-  mediaRecorder = recorder; chunks = []; startedAt = Date.now();
-  recordingSessionToken = clipToken;
-  recorder.ondataavailable = e => { if (e.data.size) chunks.push(e.data); };
-  recorder.onstop = () => {
-    const blob = new Blob(chunks, {type:recorder.mimeType || "audio/webm"});
-    const duration = Math.min(8000, Date.now()-startedAt);
-    const allowed = approvedClip && !discardRecording && clipEpoch === captureEpoch && solMode === "active";
-    mediaRecorder = null; chunks = []; approvedClip = false;
-    if (allowed) void submitAudio(blob, duration, clipToken, clipEpoch);
-    else refreshVoiceControls();
-  };
-  recorder.onerror = () => { discardClip(); };
-  recorder.start();
-  $("recordStatus").textContent = "Escuchando instrucción…";
-  timer = setTimeout(() => { discardClip(); $("recordStatus").textContent = "Instrucción demasiado larga; vuelve a hablar."; }, 8000);
+// WAV mono PCM16; the actual AudioContext rate is written into the header.
+function encodeWav(blocks, rate) {
+  const count = blocks.reduce((sum,b)=>sum+b.length,0);
+  const bytes = new ArrayBuffer(44+count*2), view = new DataView(bytes);
+  const tag=(offset,value)=>{for(let i=0;i<value.length;i++) view.setUint8(offset+i,value.charCodeAt(i));};
+  tag(0,"RIFF"); view.setUint32(4,36+count*2,true); tag(8,"WAVE");
+  tag(12,"fmt "); view.setUint32(16,16,true); view.setUint16(20,1,true); view.setUint16(22,1,true);
+  view.setUint32(24,rate,true); view.setUint32(28,rate*2,true); view.setUint16(32,2,true); view.setUint16(34,16,true);
+  tag(36,"data"); view.setUint32(40,count*2,true);
+  let offset=44;
+  for(const block of blocks) for(const sample of block) {
+    const n=Number.isFinite(sample)?Math.max(-1,Math.min(1,sample)):0;
+    view.setInt16(offset,n<0?n*32768:n*32767,true); offset+=2;
+  }
+  return new Blob([bytes],{type:"audio/wav"});
+}
+function collectActivePcm(samples, rate, rms) {
+  if (solMode !== "active") return;
+  // Only active mode has a bounded pre-roll. Never retain waiting audio.
+  const block = new Float32Array(samples);
+  if (!pcmClip) {
+    if (rms < 0.006) {
+      pcmLead.push(block); pcmLeadSamples += block.length;
+      while (pcmLeadSamples > rate*0.45 && pcmLead.length) pcmLeadSamples -= pcmLead.shift().length;
+      return;
+    }
+    clearSolProposal();
+    pcmClip = {blocks:pcmLead, count:pcmLeadSamples, rate, epoch:captureEpoch, token, overflow:false, busyAtStart:interpreting||!!pendingTest};
+    pcmLead=[]; pcmLeadSamples=0;
+    diag("diagSpeech","Detectada");
+    $("recordStatus").textContent = "Escuchando instrucción…";
+  }
+  if (!pcmClip.overflow) {
+    if (pcmClip.count + block.length > rate*8) {
+      pcmClip.blocks=[]; pcmClip.overflow=true;
+      $("recordStatus").textContent="Instrucción demasiado larga; espera el final y repite.";
+    } else { pcmClip.blocks.push(block); pcmClip.count+=block.length; }
+  }
+}
+function handleVoskFinal(result) {
+  const text=String(result?.text||"").trim();
+  if (!text) { discardClip(); return; }
+  const intent=solIntent(text,solMode);
+  localResultDiagnostic([{transcript:text,confidence:undefined}],intent);
+  diagEvent("Resultado local final: "+intent);
+  diag("diagSpeech","Finalizada");
+  // A final result containing the sleep phrase always wins over a command.
+  if (intent==="sleep") { sleepSol(); return; }
+  if (intent==="wake") {
+    discardClip(); captureEpoch++;
+    setSolMode("active","Sol activo · Di una instrucción.");
+    return;
+  }
+  const clip=pcmClip; discardClip();
+  if (intent!=="command" || !clip || clip.overflow || clip.busyAtStart || interpreting || pendingTest || clip.epoch!==captureEpoch || clip.token!==token || !voiceAvailable() || document.hidden) return;
+  const duration=Math.round(clip.count/clip.rate*1000);
+  if (duration<150 || duration>8000) return;
+  void submitAudio(encodeWav(clip.blocks,clip.rate),duration,clip.token,clip.epoch);
+}
+function awaitVoskModel(model) {
+  return new Promise((resolve,reject)=>{
+    let done=false;
+    const finish=(error)=>{if(done)return;done=true;clearTimeout(timeout);modelLoadCancel=null;error?reject(error):resolve();};
+    const timeout=setTimeout(()=>finish(Error("Tiempo de carga del modelo agotado")),120000);
+    modelLoadCancel=()=>finish(Error("Carga cancelada"));
+    model.on("load",m=>finish(m.result===true?null:Error("Vosk no pudo cargar el modelo")));
+    model.on("error",()=>finish(Error("Error al cargar Vosk")));
+    if(model.ready)finish(null);
+  });
 }
 async function enableSol() {
   if (!voiceAvailable() || requestingMic || document.hidden) return;
-  const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
-  if (!SR || !("processLocally" in SR.prototype) || typeof SR.available !== "function" || typeof SR.install !== "function") {
-    diag("diagEngine","No compatible");
-    setSolMode("off", "Este navegador no admite reconocimiento local. Usa un navegador compatible; no se enviará audio remoto.");
+  const AudioCtx=window.AudioContext||window.webkitAudioContext;
+  if(!AudioCtx || !window.WebAssembly || !window.Worker || !navigator.mediaDevices?.getUserMedia || !window.Vosk?.Model) {
+    diag("diagEngine","No disponible");
+    setSolMode("off","Motor Vosk o capacidades de audio no disponibles. Comprueba la publicación y el navegador.");
     return;
   }
-  const epoch = ++listenEpoch, expectedToken = token;
-  requestingMic = true; refreshVoiceControls();
+  const epoch=++listenEpoch, expectedToken=token;
+  const current=()=>epoch===listenEpoch && token===expectedToken && voiceAvailable() && !document.hidden;
+  requestingMic=true; refreshVoiceControls();
   try {
-    const options = {langs:["es-ES"], processLocally:true};
-    diag("diagEngine","Comprobando");
-    const availability = await SR.available(options);
-    if (epoch !== listenEpoch) return;
-    diag("diagPackage",availability);
-    if (availability !== "available") {
-      if (!["downloadable","downloading"].includes(availability)) throw Error("Paquete local de español no disponible.");
-      $("recordStatus").textContent = "Instalando paquete local de español…";
-      if (!await SR.install(options)) throw Error("No se pudo instalar el paquete local.");
-      if (epoch !== listenEpoch) return;
-      diag("diagPackage","Instalado");
-    }
-    if (epoch !== listenEpoch || token !== expectedToken || !voiceAvailable() || document.hidden) return;
-    const stream = await navigator.mediaDevices.getUserMedia({audio:true});
-    if (epoch !== listenEpoch || token !== expectedToken || !voiceAvailable() || document.hidden) { stream.getTracks().forEach(t=>t.stop()); return; }
-    mediaStream = stream;
-    const sr = new SR(); recognizer = sr; sr.processLocally = true;
-    sr.lang = "es-ES"; sr.continuous = true; sr.interimResults = false;
-    diag("diagEngine","Iniciando"); diag("diagRestarts",0);
-    restartCount = 0;
-    const current = () => recognizer === sr && epoch === listenEpoch && voiceAvailable() && !document.hidden;
-    sr.onstart = () => { if (current()) { diag("diagEngine","Escuchando localmente"); diagEvent("Motor iniciado"); } };
-    sr.onaudiostart = () => { if (current()) { diag("diagAudio","Activo"); diagEvent("Audio iniciado"); } };
-    sr.onaudioend = () => { if (current()) diag("diagAudio","Finalizado"); };
-    sr.onsoundstart = () => { if (current()) { diag("diagAudio","Sonido detectado"); diagEvent("Sonido detectado"); } };
-    sr.onsoundend = () => { if (current()) diag("diagAudio","Sin sonido"); };
-    sr.onspeechend = () => { if (current()) { diag("diagSpeech","Finalizada"); diagEvent("Fin de voz"); } };
-    sr.onnomatch = () => { if (current()) { diag("diagMatch","Sin resultado"); diagEvent("Sin coincidencia del motor"); discardClip(); } };
-    sr.onspeechstart = () => {
-      if (!current()) return;
-      recognitionFinalSeen = false;
-      diag("diagSpeech","Detectada"); diagEvent("Inicio de voz");
-      try { beginSolClip(); } catch { stopSol("No se pudo iniciar la captura local."); }
+    // Start/resume within the user's click, necessary for Safari.
+    audioContext=new AudioCtx();
+    const ctx=audioContext;
+    await ctx.resume();
+    if(!current())return;
+    diag("diagEngine","Solicitando micrófono");
+    const stream=await navigator.mediaDevices.getUserMedia({audio:{channelCount:1,echoCancellation:true,noiseSuppression:true},video:false});
+    if(!current()){stream.getTracks().forEach(t=>t.stop());return;}
+    mediaStream=stream;
+    for(const track of stream.getAudioTracks()) track.addEventListener("ended",()=>{if(current())stopSol("El micrófono se desconectó.");});
+    diag("diagEngine","Cargando Vosk"); diag("diagPackage","Cargando modelo español (~39 MB)");
+    $("recordStatus").textContent="Cargando motor local de español…";
+    const model=new window.Vosk.Model(new URL("./assets/vosk/vosk-model-small-es-0.42.tar.gz",document.baseURI).href,-2);
+    voskModel=model;
+    await awaitVoskModel(model);
+    if(!current())return;
+    if(ctx.state!=="running")throw Error("Audio suspendido; vuelve a habilitar Sol");
+    const sr=new model.KaldiRecognizer(ctx.sampleRate); recognizer=sr;
+    const live=()=>current()&&recognizer===sr&&voskModel===model;
+    model.on("error",()=>{if(live())stopSol("Error del motor Vosk. Habilita Sol nuevamente.");});
+    sr.on("result",m=>{if(live())handleVoskFinal(m.result);});
+    // Partial text is not used to activate or dispatch commands.
+    sr.on("partialresult",m=>{if(live()&&m.result?.partial)diag("diagSpeech","Detectada");});
+    pcmSource=ctx.createMediaStreamSource(stream);
+    pcmNode=ctx.createScriptProcessor(4096,1,1);
+    pcmMute=ctx.createGain(); pcmMute.gain.value=0;
+    pcmNode.onaudioprocess=e=>{
+      if(!live())return;
+      const data=e.inputBuffer.getChannelData(0);
+      const rms=Math.sqrt(data.reduce((sum,v)=>sum+v*v,0)/data.length);
+      diag("diagLevel",Math.round(rms*100)+" % RMS");
+      diag("diagAudio",rms>=0.006?"Sonido detectado":"Activo · silencio");
+      collectActivePcm(data,ctx.sampleRate,rms);
+      try { sr.acceptWaveform(e.inputBuffer); } catch { stopSol("Error al procesar audio local."); }
     };
-    sr.onresult = e => {
-      if (!current()) return;
-      for (let i=e.resultIndex;i<e.results.length;i++) {
-        if (!e.results[i].isFinal) continue;
-        recognitionFinalSeen = true; restartCount = 0;
-        const intent = solIntent(e.results[i][0].transcript, solMode);
-        localResultDiagnostic(e.results[i],intent); diagEvent("Resultado local final: " + intent);
-        if (intent === "sleep") { sleepSol(); continue; }
-        if (intent === "wake") { captureEpoch++; setSolMode("active","Sol activo · Di una instrucción."); continue; }
-        if (mediaRecorder?.state === "recording") {
-          clearTimeout(timer);
-          approvedClip = intent === "command" && !interpreting && !pendingTest;
-          discardRecording = !approvedClip;
-          mediaRecorder.stop();
-        }
-      }
-    };
-    sr.onerror = e => {
-      if (!current()) return;
-      diagEvent("Error del motor: " + e.error);
-      if (e.error === "no-speech") { discardClip(); return; }
-      stopSol("Reconocimiento local detenido: " + e.error + ". Habilita Sol nuevamente.");
-    };
-    sr.onend = () => {
-      if (!current()) return;
-      diag("diagEngine","Interrumpido"); diagEvent("Motor finalizado");
-      if (!recognitionFinalSeen) discardClip();
-      if (++restartCount > 5) { stopSol("El reconocimiento local se interrumpió. Habilita Sol nuevamente."); return; }
-      recognitionRestart = setTimeout(() => {
-        if (!current()) return;
-        diag("diagRestarts", Number($("diagRestarts").textContent || 0)+1); diagEvent("Reinicio local");
-        try { sr.start(); } catch { stopSol("No se pudo reanudar el reconocimiento local."); }
-      }, 300);
-    };
+    ctx.addEventListener("statechange",()=>{if(live()&&ctx.state!=="running")stopSol("Audio suspendido por el navegador. Habilita Sol nuevamente.");});
+    pcmSource.connect(pcmNode); pcmNode.connect(pcmMute); pcmMute.connect(ctx.destination);
+    diag("diagPackage","Disponible · Vosk ES 0.42"); diag("diagEngine","Escuchando localmente · Vosk"); diagEvent("Motor Vosk iniciado");
     setSolMode("waiting","En espera · Di «Sol» o «Hola Sol» para comenzar.");
-    startWave(stream);
-    sr.start();
-  } catch (e) { if (epoch === listenEpoch) stopSol("No se pudo habilitar Sol: " + e.message); }
-  finally { requestingMic = false; refreshVoiceControls(); }
+    startWave(stream,ctx);
+  } catch(e){if(epoch===listenEpoch)stopSol("No se pudo habilitar Sol: "+e.message);}
+  finally{requestingMic=false;refreshVoiceControls();}
 }
 const movementHistory = [];
 const seenMovementIds = new Set();
@@ -289,14 +310,12 @@ function stopWave() {
   $("recordButton").classList.remove("recording");
   idleWave();
 }
-function startWave(stream) {
-  stopWave();
+function startWave(stream, existingContext) {
   $("recordButton").classList.add("recording");
   try {
     const AudioCtx = window.AudioContext || window.webkitAudioContext;
     if (!AudioCtx) return;
-    audioContext = new AudioCtx();
-    audioContext.resume().catch(() => {});
+    audioContext = existingContext;
     const analyser = audioContext.createAnalyser();
     analyser.fftSize = 256;
     audioContext.createMediaStreamSource(stream).connect(analyser);
@@ -305,8 +324,7 @@ function startWave(stream) {
     if (!ctx) return;
     const draw = () => {
       analyser.getByteTimeDomainData(samples);
-      const rms = Math.sqrt(samples.reduce((sum,v)=>sum+((v-128)/128)**2,0)/samples.length);
-      diag("diagLevel",Math.round(rms*100)+" % RMS");
+
       ctx.clearRect(0, 0, canvas.width, canvas.height);
       ctx.strokeStyle = "#a3e635";
       ctx.lineWidth = 2;
@@ -319,7 +337,7 @@ function startWave(stream) {
       waveFrame = requestAnimationFrame(draw);
     };
     draw();
-  } catch { stopWave(); }
+  } catch { /* Waveform is optional; do not close recognition context. */ }
 }
 function recordLabel(text) {
   $("recordLabel").textContent = text;
@@ -384,7 +402,7 @@ function voiceAvailable() {
   return voiceSession && !!token && socket?.readyState === WebSocket.OPEN;
 }
 function refreshVoiceControls() {
-  $("recordButton").disabled = !voiceAvailable() || (requestingMic && solMode === "off");
+  $("recordButton").disabled = !voiceAvailable();
   $("confirmButton").hidden = !(proposalExecutable && ready);
   $("confirmButton").disabled = !voiceAvailable() || busy || !!pendingTest || !proposal || !proposalExecutable || !ready;
   $("confirmButton").textContent = "Confirmar y ejecutar";
@@ -401,10 +419,6 @@ function revokeVoiceSession() {
   proposal = null;
   proposalExecutable = false;
   showProposal(false);
-  if (mediaRecorder?.state === "recording") {
-    discardRecording = true;
-    mediaRecorder.stop();
-  }
   refreshVoiceControls();
 }
 function controlsEnabled(value) {
@@ -545,7 +559,7 @@ $("stopButton").addEventListener("click", () => {
 $("diagConsent").addEventListener("change", clearLocalText);
 $("diagClear").addEventListener("click", clearLocalText);
 $("recordButton").addEventListener("click", () => {
-  if (solMode !== "off") stopSol();
+  if (solMode !== "off" || requestingMic) stopSol();
   else void enableSol();
 });
 async function submitAudio(blob, duration, recordingToken, clipEpoch) {
@@ -563,7 +577,7 @@ async function submitAudio(blob, duration, recordingToken, clipEpoch) {
   try {
     const mime = blob.type || "audio/webm";
     if (blob.size > 2_000_000) throw new Error("El audio supera 2 MB.");
-    const extension = mime.includes("mp4") ? "m4a" : mime.includes("ogg") ? "ogg" : "webm";
+    const extension = mime.includes("wav") ? "wav" : mime.includes("mp4") ? "m4a" : mime.includes("ogg") ? "ogg" : "webm";
     const form = new FormData();
     form.append("audio", blob, `orden.${extension}`);
     form.append("provider", "groq");
