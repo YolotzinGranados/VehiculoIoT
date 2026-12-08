@@ -41,6 +41,8 @@ def test_guest_lease_rejects_tampered_token():
     lease = GuestControlLease(SECRET)
     session = lease.issue(1)
     token = session["access_token"]
-    altered = token[:-1] + ("A" if token[-1] != "A" else "B")
+    head, body, signature = token.split(".")
+    altered_body = ("A" if body[0] != "A" else "B") + body[1:]
+    altered = f"{head}.{altered_body}.{signature}"
     with pytest.raises(UnauthorizedError):
         lease.validate_token(altered)
