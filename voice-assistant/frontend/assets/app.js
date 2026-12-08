@@ -55,7 +55,11 @@ async function startSession() {
         status("Sesión abierta", "Verificando que la placa esté lista…");
       }
     };
-    socket.onclose = () => { controlsEnabled(false); status("Sesión cerrada", "Recarga la página para solicitar una nueva sesión."); };
+    socket.onclose = () => {
+      controlsEnabled(false);
+      if (token) api("/invitado/sesion-control", {method:"DELETE"}).catch(() => {});
+      status("Sesión cerrada", "Recarga la página para solicitar una nueva sesión.");
+    };
     socket.onerror = () => { controlsEnabled(false); status("Error de WebSocket", "Comprueba la conexión segura con el servidor."); };
   } catch (e) {
     status("No fue posible iniciar", e.message);
@@ -145,12 +149,6 @@ $("confirmButton").addEventListener("click", async () => {
   proposal = null;
 });
 $("rejectButton").addEventListener("click", () => { proposal = null; $("proposal").hidden = true; $("recordStatus").textContent = "Propuesta descartada."; });
-document.addEventListener("visibilitychange", () => {
-  if (document.hidden) {
-    controlsEnabled(false);
-    status("Control desarmado", "La pestaña está en segundo plano. Vuelve a conectar para operar.");
-  }
-});
 window.addEventListener("pagehide", () => {
   mediaStream?.getTracks().forEach(track => track.stop());
   if (token) fetch(API + "/invitado/sesion-control", {
