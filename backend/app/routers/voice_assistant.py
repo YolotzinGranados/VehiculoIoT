@@ -19,6 +19,17 @@ from app.websocket import eventos as ev
 from app.websocket.websocket_manager import WebSocketManager
 
 router = APIRouter()
+FIRMWARE_COMMANDS = {
+    "AVANZAR", "RETROCEDER", "IZQUIERDA", "DERECHA", "GIRAR_IZQUIERDA", "GIRAR_DERECHA",
+    "SUBIR_PALA", "BAJAR_PALA", "SUBIR_BRAZO", "BAJAR_BRAZO",
+    "PALA_IZQUIERDA", "PALA_DERECHA", "ABRIR_PALA", "CERRAR_PALA",
+    "ENCENDIDO", "ENCENDER_CONTROL", "APAGAR_CONTROL", "ENCENDER", "APAGAR", "APAGADO", "POWER",
+    "MUTE", "MUTEAR_SONIDO", "MUTEAR", "DESMUTEAR",
+    "VELOCIDAD", "CAMBIO_VELOCIDAD", "SUBIR_VELOCIDAD", "BAJAR_VELOCIDAD",
+    "AUMENTAR_VELOCIDAD", "DISMINUIR_VELOCIDAD",
+    "LUCES", "ENCENDER_LUCES", "APAGAR_LUCES", "DETENER", "DETENER_TODO",
+}
+
 AUDIO_MIMES = {
     "audio/webm", "audio/webm;codecs=opus", "audio/ogg", "audio/wav",
     "audio/x-wav", "audio/mpeg", "audio/mp4", "audio/aac",
@@ -41,7 +52,14 @@ def _normal(value: str) -> str:
     return re.sub(r"[ -]+", "_", value)
 
 
+def _firmware_compatible(command: dict) -> bool:
+    return bool(command.get("activo")) and _normal(command.get("nombre", "")) in FIRMWARE_COMMANDS
+
+
 def _assert_guest_vehicle(db, vehicle_id: int):
+    settings = get_settings()
+    if int(vehicle_id) != settings.guest_control_vehicle_id:
+        raise ForbiddenError("El asistente solo está autorizado para el vehículo configurado")
     if not AuthRepository(db).can_access_guest_vehicle(vehicle_id):
         raise ForbiddenError("El vehículo no está habilitado para exhibición")
 
@@ -89,7 +107,8 @@ async def catalogo_control_invitado(
     token = _token_from_header(authorization)
     request.app.state.guest_control.validate(token, id_vehiculo, require_attached=True)
     _assert_guest_vehicle(db, id_vehiculo)
-    return await run_in_threadpool(servicio.listar_por_vehiculo, id_vehiculo)
+    catalog = await run_in_threadpool(servicio.listar_por_vehiculo, id_vehiculo)
+    return [command for command in catalog if _firmware_compatible(command)]
 
 
 @router.post("/invitado/vehiculos/{id_vehiculo}/movimientos", status_code=201)
@@ -100,11 +119,16 @@ async def movimiento_invitado(
     authorization: str | None = Header(default=None, alias="Authorization"),
     db=Depends(get_db),
     servicio=Depends(get_movimiento_service),
+    catalogo=Depends(get_comando_service),
     manager: WebSocketManager = Depends(get_ws_manager),
 ):
     token = _token_from_header(authorization)
     request.app.state.guest_control.validate(token, id_vehiculo, require_attached=True)
     _assert_guest_vehicle(db, id_vehiculo)
+    comandos = await run_in_threadpool(catalogo.listar_por_vehiculo, id_vehiculo)
+    seleccionado = next((c for c in comandos if int(c["id_comando"]) == datos.id_comando), None)
+    if not seleccionado or not _firmware_compatible(seleccionado):
+        raise ForbiddenError("El comando no está activo o no está admitido por el firmware de la excavadora")
     if not manager.listo_para_vehiculo(id_vehiculo):
         raise ConflictError("La excavadora no está conectada y confirmada para este vehículo")
     resultado = await run_in_threadpool(
@@ -145,7 +169,7 @@ async def interpretar_voz(
         raise ConflictError("El audio está vacío o supera el límite de 2 MB")
 
     catalog = await run_in_threadpool(servicio.listar_por_vehiculo, vehicle_id)
-    active = [c for c in catalog if c.get("activo")]
+    active = [c for c in catalog if _firmware_compatible(c)]
     if not active:
         return VoiceInterpretOut(valido=False, mensaje="El vehículo no tiene comandos activos")
 
