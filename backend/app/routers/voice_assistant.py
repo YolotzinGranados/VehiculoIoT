@@ -123,7 +123,7 @@ async def interpretar_voz(
     provider: str = Form(default="gemini"),
     duration_ms: int = Form(..., ge=1, le=8000),
     authorization: str | None = Header(default=None, alias="Authorization"),
-    db=__import__("fastapi").Depends(get_db),
+    db=Depends(get_db),
     servicio=Depends(get_comando_service),
 ):
     token = _token_from_header(authorization)
