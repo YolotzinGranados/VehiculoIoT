@@ -28,7 +28,7 @@
         <select id="provider"><option value="gemini">Gemini</option><option value="groq">Groq</option></select>
       </div>
       <p class="muted">Graba una orden breve (máximo 8 segundos). La IA solo propone; tú confirmas antes de mover.</p>
-      <button id="recordButton" class="primary" disabled>Iniciar grabación</button>
+      <div class="actions"><button id="recordButton" class="primary" disabled>Iniciar grabación</button><button id="cancelRecordButton" class="secondary" hidden>Cancelar audio</button></div>
       <p id="recordStatus" class="muted" aria-live="polite">Micrófono sin activar</p>
       <div id="proposal" class="proposal" hidden>
         <p><strong>Escuché:</strong> <span id="transcript"></span></p>
