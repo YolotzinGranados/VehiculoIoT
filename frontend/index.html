@@ -22,6 +22,8 @@
   <link rel="stylesheet" href="./assets/css/remote-control.css">
   <link rel="stylesheet" href="./assets/css/monitoring.css">
   <link rel="stylesheet" href="./assets/css/auth.css">
+  <link rel="stylesheet" href="./assets/css/digital-twin.css">
+  <script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"}}</script>
 </head>
 
 <body>
@@ -123,6 +125,7 @@
           <i class="bi bi-activity" aria-hidden="true"></i>
           Monitoreo
         </button>
+        <button id="tab-twin" role="tab" aria-selected="false" aria-controls="view-twin" tabindex="-1" type="button"><i class="bi bi-box" aria-hidden="true"></i> Gemelo digital</button>
       </nav>
 
       <section
@@ -502,6 +505,22 @@
             </p>
           </article>
         </div>
+      </section>
+      <section id="view-twin" role="tabpanel" aria-labelledby="tab-twin" hidden>
+        <div class="section-heading"><div><p class="eyebrow">VISUALIZACIÓN 3D</p><h2>Gemelo digital · 970 TOP</h2></div></div>
+        <article class="panel-card">
+          <p class="panel-description">DEMO visual local. Modelo de referencia 970 TOP; no representa la posición física ni se vincula automáticamente al vehículo seleccionado. REAL bloqueado.</p>
+          <div id="twin-stage" class="twin-stage"></div>
+          <div class="twin-toolbar">
+            <button id="twin-reset" class="btn btn-accent" type="button">Restablecer cámara</button>
+            <button id="twin-fullscreen" class="btn btn-accent" type="button">Pantalla completa</button>
+            <button id="twin-retry" class="btn btn-accent" type="button">Reintentar carga</button>
+          </div>
+          <p>Arrastra para rotar, usa la rueda o pellizca para acercar.</p>
+          <p id="twin-status" role="status" aria-live="polite">Modelo pendiente de carga.</p>
+          <div class="twin-indicators"><span>FPS: <strong id="twin-fps">—</strong></span><span>WSS: no utilizado por el visor</span><span>Último comando: no aplica</span><span>Pose: no calibrada</span></div>
+          <p class="monitor-note">No se envían movimientos desde este visor. Para detener un vehículo físico utiliza su parada local y los controles autorizados existentes.</p>
+        </article>
       </section>
     </main>
 
