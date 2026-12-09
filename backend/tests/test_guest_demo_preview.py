@@ -11,6 +11,13 @@ from app.core.exceptions import ConflictError, ForbiddenError
  ("Realiza el recorrido completo",("demo",6)),
  ("Cancela la demostración",("cancelar",None)),
  ("Muéstrame las demostraciones",("lista",None)),
+ ("Demo tres.",("demo",3)),
+ ("Haz la demo tres.",("demo",3)),
+ ("Ejecuta la demo número tres",("demo",3)),
+ ("Demo dos",("demo",2)),("Demo cuatro",("demo",4)),
+ ("Demo cinco",("demo",5)),("Demo seis",("demo",6)),
+ ("Muéstrame el catálogo de demostraciones",("lista",None)),
+ ("Demo nueve",None),("No hagas demo tres",None),("Demo tres y avanza",None),
  ("Ejecuta demo 9",None),("No ejecutes la demo 2",None),
  ("Ejecuta la demo 2 y avanza",None),
 ])
@@ -37,3 +44,5 @@ def test_stream_only_simulated_events():
     asyncio.run(stream_preview(send,lambda:None,1,2,"Excavación básica",validate_preview(1,2,prep,cat),"req"))
     assert [m["tipo"] for m in events]==["demo_prueba_inicio","demo_prueba_movimiento","demo_prueba_fin"]
     assert all(m["simulacion"] and not m["confirmacion_fisica"] and not m["estado_persistido"] for m in events)
+
+    assert all(m["marca_temporal"].endswith("+00:00") for m in events)
