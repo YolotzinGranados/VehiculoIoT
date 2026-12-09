@@ -9,6 +9,55 @@ let audioContext = null, waveFrame = 0;
 let voiceSession = false, requestingMic = false;
 let proposalExecutable = false;
 let pendingTest = null;
+let demoCatalog = [], demoPreview = null;
+function demoNode(id) { return $(id); }
+function renderDemos() {
+  const list=demoNode("demoList"); if(!list)return;
+  list.replaceChildren();
+  for(const d of demoCatalog){
+    const b=document.createElement("button"); b.type="button"; b.className="secondary";
+    b.textContent=d.nombre+" · ID "+d.id_demo; b.disabled=!!demoPreview;
+    b.addEventListener("click",()=>startDemoPreview(d.id_demo)); list.append(b);
+  }
+  if(!demoCatalog.length)list.textContent="Sin DEMOS autorizadas disponibles.";
+}
+async function loadDemos() {
+  const expected=token;
+  try { const rows=await api("/invitado/vehiculos/"+VEHICLE_ID+"/demos"); if(token!==expected||!voiceAvailable())return;
+    demoCatalog=Array.isArray(rows)?rows:[]; renderDemos();
+  } catch { if(token===expected){demoCatalog=[];renderDemos();demoNode("demoStatus").textContent="Catálogo de DEMOS no disponible.";} }
+}
+function finishDemoPreview(text) {
+  if(demoPreview)clearTimeout(demoPreview.timer);
+  demoPreview=null;
+  if(demoNode("demoStatus")){demoNode("demoStatus").textContent=text;demoNode("demoCancel").disabled=true;renderDemos();}
+}
+function startDemoPreview(id) {
+  if(!voiceAvailable()||document.hidden||demoPreview||pendingTest||busy||!demoCatalog.some(d=>d.id_demo===id))return;
+  clearSolProposal();
+  const rid=crypto.randomUUID();
+  demoPreview={id,rid,timer:setTimeout(()=>{cancelDemoPreview();finishDemoPreview("Simulación sin respuesta; no se reintentará.");},310000)};
+  demoNode("demoStatus").textContent="Solicitando simulación WSS…";
+  demoNode("demoProgress").textContent="0 / —";demoNode("demoCurrent").textContent="—";demoNode("demoCancel").disabled=false;renderDemos();
+  try {socket.send(JSON.stringify({tipo:"iniciar_demo_prueba",id_demo:id,request_id:rid}));}
+  catch {finishDemoPreview("No se pudo solicitar la simulación.");}
+}
+function cancelDemoPreview() {
+  if(!demoPreview)return;
+  try {if(voiceAvailable())socket.send(JSON.stringify({tipo:"cancelar_demo_prueba",id_demo:demoPreview.id,request_id:demoPreview.rid}));}catch{}
+  if(demoNode("demoStatus"))demoNode("demoStatus").textContent="Cancelación solicitada.";
+}
+function handleDemoEvent(m) {
+  if(!demoPreview||m.simulacion!==true||m.id_vehiculo!==VEHICLE_ID)return;
+  if(m.tipo==="demo_prueba_error" && !m.request_id){finishDemoPreview(m.mensaje||"Simulación rechazada.");return;}
+  if(m.request_id!==demoPreview.rid||m.id_demo!==demoPreview.id)return;
+  if(m.tipo==="demo_prueba_inicio"){demoNode("demoStatus").textContent=m.demo+" · Simulación";demoNode("demoProgress").textContent="0 / "+m.total_movimientos;}
+  if(m.tipo==="demo_prueba_movimiento"){demoNode("demoProgress").textContent=m.indice+" / "+m.total_movimientos;demoNode("demoCurrent").textContent=m.comando+" · Código "+m.codigo;}
+  if(m.tipo==="demo_prueba_fin")finishDemoPreview("Simulación finalizada · Sin movimiento físico.");
+  if(m.tipo==="demo_prueba_cancelada")finishDemoPreview("Simulación cancelada.");
+  if(m.tipo==="demo_prueba_error")finishDemoPreview(m.mensaje||"Simulación interrumpida.");
+}
+
 let deviceEpoch = 0;
 let solMode = "off", recognizer = null, listenEpoch = 0, captureEpoch = 0;
 let requestAbort = null;
@@ -61,6 +110,7 @@ function discardClip() {
   pcmClip = null; pcmLead = []; pcmLeadSamples = 0;
 }
 function sleepSol() {
+  cancelDemoPreview();
   captureEpoch++;
   requestAbort?.abort();
   discardClip(); clearSolProposal();
@@ -68,6 +118,7 @@ function sleepSol() {
   refreshVoiceControls();
 }
 function stopSol(detail = "Micrófono apagado.") {
+  cancelDemoPreview();
   listenEpoch++; captureEpoch++;
   requestAbort?.abort();
   discardClip(); clearSolProposal();
@@ -410,6 +461,7 @@ function refreshVoiceControls() {
 }
 function revokeVoiceSession() {
   stopSol();
+  demoCatalog=[]; finishDemoPreview("Sesión desconectada.");
   if (pendingTest) {
     clearTimeout(pendingTest.timer);
     pendingTest = null;
@@ -455,6 +507,7 @@ async function startSession() {
         refreshStopControl();
         if (socket === currentSocket && token === currentToken && socket?.readyState === WebSocket.OPEN && $("wsState").textContent === "Conectado") {
           voiceSession = true;
+          void loadDemos();
           refreshVoiceControls();
           if (!ready) status("Asistente disponible", "Puedes grabar sin placa. Los movimientos físicos están bloqueados.");
         }
@@ -464,6 +517,7 @@ async function startSession() {
       let message; try { message = JSON.parse(event.data); } catch { return; }
       if (!message || typeof message !== "object") return;
       if (message.id_vehiculo != null && message.id_vehiculo !== VEHICLE_ID) return;
+      if (typeof message.tipo === "string" && message.tipo.startsWith("demo_prueba_")) {handleDemoEvent(message); return;}
       if (movementRecord(message)) renderMovementHistory();
       logActivity("WSS", String(message.tipo || "Evento recibido"));
       if (message.tipo === "movimiento_prueba" || message.tipo === "error_prueba_voz") {
@@ -556,6 +610,7 @@ $("stopButton").addEventListener("click", () => {
   // STOP usa la API directamente; no pasa por reconocimiento ni confirmación de voz.
   sendCommand(stopCommand, true);
 });
+$("demoCancel")?.addEventListener("click",cancelDemoPreview);
 $("diagConsent").addEventListener("change", clearLocalText);
 $("diagClear").addEventListener("click", clearLocalText);
 $("recordButton").addEventListener("click", () => {
@@ -595,6 +650,9 @@ async function submitAudio(blob, duration, recordingToken, clipEpoch) {
       const heard = result.transcripcion ? ` Escuché: «${result.transcripcion}».` : "";
       throw new Error((result.mensaje || "No se reconoció una orden válida.") + heard);
     }
+    if(result.tipo==="demo_lista"){await loadDemos();$("recordStatus").textContent="Consulta el catálogo de DEMOS.";return;}
+    if(result.tipo==="demo_cancelar"){cancelDemoPreview();$("recordStatus").textContent=demoPreview?"Cancelación solicitada.":"No hay simulación activa.";return;}
+    if(result.tipo==="demo_prueba"){startDemoPreview(result.id_demo);$("recordStatus").textContent="Solicitud de simulación de DEMO.";return;}
     proposal = result;
     proposalExecutable = physicallyReadyAtSubmission && ready && deviceEpoch === epochAtSubmission;
     $("transcript").textContent = result.transcripcion;

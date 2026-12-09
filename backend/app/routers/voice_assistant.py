@@ -14,13 +14,15 @@ from fastapi import APIRouter, Depends, File, Form, Header, Request, UploadFile,
 from fastapi.concurrency import run_in_threadpool
 
 from app.core.config import FRONTEND_ALLOWED_ORIGINS, get_settings
-from app.core.dependencies import crear_vehiculo_service, crear_estado_service, get_comando_service, get_db, get_demo_runner, get_movimiento_service, get_ws_manager
+from app.core.dependencies import crear_vehiculo_service, crear_estado_service, get_comando_service, get_db, get_demo_runner, get_demo_service, get_movimiento_service, get_ws_manager
 from app.core.exceptions import ConflictError, ForbiddenError, ServiceUnavailableError, UnauthorizedError
 from app.models.voice import GuestControlSessionIn, GuestMovementIn, VoiceInterpretOut
 from app.repositories.auth_repository import AuthRepository
 from app.repositories.comando_repository import ComandoRepository
 from app.repositories.demo_repository import DemoRepository
 from app.services.comando_service import ComandoService
+from app.services.demo_service import DemoService
+from app.services.guest_demo_preview import ALLOWED_DEMOS, allowed_catalog, demo_intent, validate_preview, stream_preview
 from app.services.voice_interpreter import GroqVoiceError, _groq_alias, _semantic_candidates, interpret_audio
 from app.websocket import eventos as ev
 from app.websocket.websocket_manager import WebSocketManager
@@ -235,6 +237,18 @@ async def movimiento_invitado(
     return await gate.movement(ejecutar_orden)
 
 
+@router.get("/invitado/vehiculos/{id_vehiculo}/demos")
+async def catalogo_demos_invitado(id_vehiculo: int, request: Request,
+    authorization: str | None = Header(default=None, alias="Authorization"),
+    db=Depends(get_db), servicio=Depends(get_demo_service)):
+    token = _token_from_header(authorization)
+    request.app.state.guest_control.validate(token, id_vehiculo, require_attached=True)
+    await run_in_threadpool(_assert_guest_vehicle, db, id_vehiculo)
+    rows = await run_in_threadpool(servicio.listar, id_vehiculo)
+    request.app.state.guest_control.validate(token, id_vehiculo, require_attached=True)
+    return allowed_catalog(id_vehiculo, rows)
+
+
 @router.post("/voice/interpret", response_model=VoiceInterpretOut)
 async def interpretar_voz(
     request: Request,
@@ -244,6 +258,7 @@ async def interpretar_voz(
     authorization: str | None = Header(default=None, alias="Authorization"),
     db=Depends(get_db),
     servicio=Depends(get_comando_service),
+    demos=Depends(get_demo_service),
 ):
     token = _token_from_header(authorization)
     claims = request.app.state.guest_control.validate_token(token, require_attached=True)
@@ -287,6 +302,18 @@ async def interpretar_voz(
     if proposal.get("audio_incierto"):
         return VoiceInterpretOut(valido=False, transcripcion=transcript,
                                  mensaje="Audio poco fiable o posible silencio. Graba nuevamente en un lugar tranquilo.")
+    intent = demo_intent(transcript)
+    if intent and vehicle_id == 1:
+        kind, ident = intent
+        if kind != "demo":
+            return VoiceInterpretOut(valido=True, transcripcion=transcript, tipo="demo_"+kind,
+                                     mensaje="Solicitud de demostraciones de prueba.")
+        rows = allowed_catalog(vehicle_id, await run_in_threadpool(demos.listar, vehicle_id))
+        selected = next((d for d in rows if d["id_demo"] == ident), None)
+        if not selected:
+            return VoiceInterpretOut(valido=False, transcripcion=transcript, mensaje="DEMO no autorizada o inactiva.")
+        return VoiceInterpretOut(valido=True, transcripcion=transcript, tipo="demo_prueba",
+                                 id_demo=ident, demo=selected["nombre"], mensaje="Simulación WSS sin movimiento físico.")
     # Revalidación independiente: alias exacto o propuesta semántica acotada.
     alias = _groq_alias(transcript, active)
     direct_ok = isinstance(command_name, str) and alias is not None and _normal(alias) == _normal(command_name)
@@ -319,6 +346,13 @@ async def interpretar_voz(
         duracion_ms=0,
         mensaje=("Advertencia: este comando alterna el estado actual, que es desconocido. Confirma solo si deseas alternarlo." if toggle else "Propuesta lista. Confirma la orden para ejecutarla; aún no se ha enviado."),
     )
+
+
+class DemoPreviewRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+    tipo: Literal["iniciar_demo_prueba", "cancelar_demo_prueba"]
+    id_demo: int = Field(gt=0)
+    request_id: str = Field(min_length=1, max_length=80)
 
 
 class VoiceTestConfirmation(BaseModel):
@@ -357,6 +391,8 @@ async def websocket_control_invitado(websocket: WebSocket, id_vehiculo: int):
 
     claims = None
     registered = False
+    demo_task = None
+    demo_request = None
     try:
         claims = lease.attach(token, id_vehiculo)
         await run_in_threadpool(_assert_guest_vehicle, app.state.db, id_vehiculo)
@@ -384,6 +420,49 @@ async def websocket_control_invitado(websocket: WebSocket, id_vehiculo: int):
                 lease.validate(token, id_vehiculo, require_attached=True)
                 await run_in_threadpool(_assert_guest_vehicle, app.state.db, id_vehiculo)
                 await websocket.send_json(ev.evento(ev.PONG, id_vehiculo))
+                continue
+            # Simulación exclusivamente en este socket. No usa DemoRunner ni gestor físico.
+            if '"demo_prueba"' in message or "demo_prueba" in message:
+                try:
+                    if len(message)>1024:
+                        raise ValueError("mensaje demasiado largo")
+                    d = DemoPreviewRequest.model_validate_json(message)
+                    lease.validate(token,id_vehiculo,require_attached=True)
+                    if d.tipo == "cancelar_demo_prueba":
+                        if demo_task and not demo_task.done() and demo_request == (d.id_demo,d.request_id):
+                            demo_task.cancel()
+                            await asyncio.gather(demo_task,return_exceptions=True)
+                            await websocket.send_json({"tipo":"demo_prueba_cancelada","id_vehiculo":id_vehiculo,"id_demo":d.id_demo,"request_id":d.request_id,"simulacion":True})
+                        continue
+                    if demo_task and not demo_task.done():
+                        raise ConflictError("Ya hay una simulación en curso")
+                    if id_vehiculo!=1 or d.id_demo not in ALLOWED_DEMOS:
+                        raise ForbiddenError("DEMO no autorizada")
+                    if d.request_id in seen_requests or len(seen_requests)>=200:
+                        raise ConflictError("Solicitud repetida o límite alcanzado")
+                    db,sp=app.state.db,app.state.executor
+                    await run_in_threadpool(_assert_guest_vehicle,db,id_vehiculo)
+                    svc=DemoService(db,crear_vehiculo_service(db,sp),DemoRepository(sp),ComandoRepository(sp))
+                    prep=await run_in_threadpool(svc.preparar_ejecucion,id_vehiculo,d.id_demo)
+                    cs=ComandoService(db,crear_vehiculo_service(db,sp),ComandoRepository(sp),DemoRepository(sp))
+                    catalog=await run_in_threadpool(cs.listar_por_vehiculo,id_vehiculo)
+                    moves=validate_preview(id_vehiculo,d.id_demo,prep,[c for c in catalog if _firmware_compatible(c)])
+                    lease.validate(token,id_vehiculo,require_attached=True)
+                    seen_requests.add(d.request_id)
+                    demo_request=(d.id_demo,d.request_id)
+                    async def simulate(ident=d.id_demo, rid=d.request_id, name=prep["demo"]["nombre"], steps=moves):
+                        try:
+                            await stream_preview(websocket.send_json,lambda:lease.validate(token,id_vehiculo,require_attached=True),id_vehiculo,ident,name,steps,rid)
+                        except asyncio.CancelledError:
+                            raise
+                        except Exception:
+                            try:
+                                await websocket.send_json({"tipo":"demo_prueba_error","id_vehiculo":id_vehiculo,"id_demo":ident,"request_id":rid,"simulacion":True,"mensaje":"Simulación interrumpida"})
+                            except Exception:
+                                pass
+                    demo_task=asyncio.create_task(simulate())
+                except (ValidationError,ValueError,ConflictError,ForbiddenError) as exc:
+                    await websocket.send_json({"tipo":"demo_prueba_error","id_vehiculo":id_vehiculo,"simulacion":True,"mensaje":getattr(exc,"mensaje","Solicitud inválida")})
                 continue
             # Exclusivamente prueba WSS: no usa servicio de movimientos,
             # gestor de placa ni escrituras RDS.
@@ -420,6 +499,9 @@ async def websocket_control_invitado(websocket: WebSocket, id_vehiculo: int):
         except Exception:
             pass
     finally:
+        if demo_task and not demo_task.done():
+            demo_task.cancel()
+            await asyncio.gather(demo_task,return_exceptions=True)
         if registered:
             manager.desconectar(id_vehiculo, websocket)
         if claims:

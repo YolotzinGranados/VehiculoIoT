@@ -59,10 +59,15 @@
 <div class="stop-zone"><button id="stopButton" class="stop-button" disabled><span aria-hidden="true">■</span><span>DETENER<small>Orden directa · Sin IA</small></span></button><p class="muted">No sustituye un paro físico de emergencia.</p></div>
 </section>
 </div>
+<section class="panel" aria-labelledby="demoTitle" style="margin-top:16px">
+<div class="section-head"><div><p class="eyebrow industrial">03 / DEMOSTRACIONES</p><h2 id="demoTitle">DEMOS disponibles</h2></div><span class="catalog-label">Solo simulación</span></div>
+<p class="muted">Di «Ejecuta la excavación básica» o selecciona una DEMO. No envía movimientos a la placa ni escribe en RDS.</p>
+<div id="demoList" class="actions" style="flex-wrap:wrap">Conecta para consultar el catálogo.</div>
+<div class="latest-movement" style="margin-top:12px"><p id="demoStatus" role="status">Esperando instrucción.</p><p>Progreso de emisión: <strong id="demoProgress">0 / —</strong></p><p>Movimiento de prueba: <strong id="demoCurrent">—</strong></p><button id="demoCancel" class="secondary" disabled>Cancelar simulación</button></div></section>
 <details class="panel activity"><summary><strong>Consola de actividad</strong><small>HTTP / WSS / IA</small></summary><ol id="activityLog" aria-live="polite" aria-label="Eventos recientes"></ol></details>
 <footer>CONTROL IoT <span>·</span> Tecnología de control inteligente. <small>Sin Internet, el servidor no puede recibir nuevas órdenes.</small></footer>
 </main>
 <script src="./assets/vosk/vosk.js"></script>
-<script type="module" src="./assets/app.js?v=sol-vosk-1"></script>
+<script type="module" src="./assets/app.js?v=sol-demo-1"></script>
 </body>
 </html>

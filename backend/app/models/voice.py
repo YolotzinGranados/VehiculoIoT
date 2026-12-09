@@ -17,3 +17,7 @@ class VoiceInterpretOut(BaseModel):
     codigo: int | None = None
     duracion_ms: int = 0
     mensaje: str
+
+    tipo: str | None = None
+    id_demo: int | None = None
+    demo: str | None = None
