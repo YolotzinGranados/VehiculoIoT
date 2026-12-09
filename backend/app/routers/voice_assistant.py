@@ -14,8 +14,9 @@ from fastapi import APIRouter, Depends, File, Form, Header, Request, UploadFile,
 from fastapi.concurrency import run_in_threadpool
 
 from app.core.config import FRONTEND_ALLOWED_ORIGINS, get_settings
-from app.core.dependencies import crear_vehiculo_service, crear_estado_service, get_comando_service, get_db, get_demo_runner, get_demo_service, get_movimiento_service, get_ws_manager
+from app.core.dependencies import crear_vehiculo_service, crear_estado_service, get_comando_service, get_db, get_demo_runner, get_demo_service, get_historial_service, get_movimiento_service, get_ws_manager
 from app.core.exceptions import ConflictError, ForbiddenError, ServiceUnavailableError, UnauthorizedError
+from app.models.historial import HistorialOut
 from app.models.voice import GuestControlSessionIn, GuestMovementIn, VoiceInterpretOut
 from app.repositories.auth_repository import AuthRepository
 from app.repositories.comando_repository import ComandoRepository
@@ -144,6 +145,21 @@ def cerrar_sesion_control(
     if released:
         request.app.state.ws_manager.liberar_control_invitado()
     return {"mensaje": "Sesión temporal cerrada"}
+
+
+@router.get("/invitado/vehiculos/{id_vehiculo}/historial", response_model=HistorialOut)
+async def historial_invitado(
+    id_vehiculo: int, request: Request,
+    authorization: str | None = Header(default=None, alias="Authorization"),
+    db=Depends(get_db), servicio=Depends(get_historial_service),
+):
+    token = _token_from_header(authorization)
+    lease = request.app.state.guest_control
+    lease.validate(token, id_vehiculo, require_attached=True)
+    await run_in_threadpool(_assert_guest_vehicle, db, id_vehiculo)
+    result = await run_in_threadpool(servicio.ultimos, id_vehiculo)
+    lease.validate(token, id_vehiculo, require_attached=True)
+    return result
 
 
 @router.get("/invitado/vehiculos/{id_vehiculo}/comandos")

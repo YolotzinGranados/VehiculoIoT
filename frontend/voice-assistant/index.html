@@ -53,9 +53,14 @@
 <div class="latest-heading"><span id="latestSymbol" class="latest-symbol" aria-hidden="true">—</span><div class="latest-copy"><h3 id="latestCommand" aria-live="polite">Sin movimientos</h3><p id="latestMeta" class="muted">Esperando un evento WSS.</p><p id="latestKind" class="event-kind" hidden></p></div></div>
 <div class="latest-dates"><div><small>Fecha</small><strong id="latestDate">—</strong></div><div><small>Hora</small><strong id="latestTime">—</strong></div></div>
 </section>
-<div class="history-heading"><div><p class="eyebrow industrial">HISTORIAL RECIENTE</p><h3 id="historyTitle">Últimos 10 movimientos</h3></div><span id="historyCount" class="catalog-label" aria-live="polite">0 / 10</span></div>
+<div class="history-heading"><div><p class="eyebrow industrial">EVENTOS WSS DE LA SESIÓN</p><h3 id="historyTitle">Últimos 10 eventos</h3></div><span id="historyCount" class="catalog-label" aria-live="polite">0 / 10</span></div>
 <div class="history-scroll" tabindex="0" role="region" aria-labelledby="historyTitle"><table class="history-table"><thead><tr><th scope="col">#</th><th scope="col">Movimiento</th><th scope="col">Cód.</th><th scope="col">Fecha / hora</th></tr></thead><tbody id="movementHistory"><tr><td colspan="4" class="history-empty">Sin eventos de movimiento en esta sesión.</td></tr></tbody></table></div>
-<p class="monitor-note muted">Del más reciente al más antiguo, según recepción WSS. Las pruebas no son movimientos físicos. El historial es local a esta sesión, no se consulta ni escribe RDS. Las horas se muestran en la zona local del navegador.</p>
+<p class="monitor-note muted">Eventos WSS temporales, incluidas las simulaciones. No equivalen a registros persistentes ni confirman movimientos físicos. Las horas se muestran en la zona local del navegador.</p>
+<div class="history-heading"><div><p class="eyebrow industrial">HISTORIAL PERSISTENTE</p><h3 id="rdsHistoryTitle">Últimos 10 registros · RDS</h3></div><span id="rdsCount" class="catalog-label">— / 10</span></div>
+<p id="rdsHistoryStatus" class="muted" role="status">Conecta para consultar RDS.</p>
+<button id="refreshHistory" class="secondary" type="button" disabled>Actualizar historial</button>
+<div class="history-scroll" tabindex="0" role="region" aria-labelledby="rdsHistoryTitle"><table class="history-table"><thead><tr><th scope="col">Movimiento</th><th scope="col">Cód.</th><th scope="col">Origen</th><th scope="col">Fecha / hora</th></tr></thead><tbody id="rdsHistory"></tbody></table></div>
+<p class="monitor-note muted">Registros individuales guardados en RDS; no incluye simulaciones ni DEMOS. La fecha sin zona horaria se muestra tal como la entrega la base de datos. Un registro no confirma ejecución física.</p>
 <div class="stop-zone"><button id="stopButton" class="stop-button" disabled><span aria-hidden="true">■</span><span>DETENER<small>Orden directa · Sin IA</small></span></button><p class="muted">No sustituye un paro físico de emergencia.</p></div>
 </section>
 </div>
@@ -68,6 +73,6 @@
 <footer>CONTROL IoT <span>·</span> Tecnología de control inteligente. <small>Sin Internet, el servidor no puede recibir nuevas órdenes.</small></footer>
 </main>
 <script src="./assets/vosk/vosk.js"></script>
-<script type="module" src="./assets/app.js?v=sol-demo-2"></script>
+<script type="module" src="./assets/app.js?v=sol-rds-history-1"></script>
 </body>
 </html>
