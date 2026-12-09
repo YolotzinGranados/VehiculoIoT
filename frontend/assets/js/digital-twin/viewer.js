@@ -6,7 +6,7 @@ export function createTwinViewer(panel) {
   let renderer, scene, camera, controls, model, observer, raf = 0;
   let active = false, loading = null, disposed = false, frames = 0, sample = 0;
   let home, THREE;
-  const url = new URL('../../../models/excavadora-970.glb', import.meta.url);
+  const url = new URL('../../models/excavadora-970.glb', import.meta.url);
   function message(value) { status.textContent = value; }
   function resize() {
     if (!renderer || !stage.clientWidth || !stage.clientHeight) return;
