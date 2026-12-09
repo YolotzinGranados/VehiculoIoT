@@ -266,6 +266,63 @@ async function enableSol() {
   } catch(e){if(epoch===listenEpoch)stopSol("No se pudo habilitar Sol: "+e.message);}
   finally{requestingMic=false;refreshVoiceControls();}
 }
+let historyRequest=0, historyAbort=null;
+function clearRdsHistory() {
+  historyRequest++; historyAbort?.abort(); historyAbort=null;
+  $("rdsHistory").replaceChildren();
+  $("rdsCount").textContent="— / 10";
+  $("rdsHistoryStatus").textContent="Conecta para consultar RDS.";
+  $("refreshHistory").disabled=true;
+}
+function historyStamp(value) {
+  // MySQL can return a naive timestamp. Do not invent its time zone.
+  if(typeof value!=="string")return {day:"—",time:"—"};
+  if(/(?:Z|[+-]\d{2}:\d{2})$/i.test(value))return movementDate(value);
+  const m=/^(\d{4})-(\d{2})-(\d{2})[T ](\d{2}:\d{2}:\d{2})(?:\.\d+)?$/.exec(value);
+  return m?{day:m[3]+"/"+m[2]+"/"+m[1],time:m[4]}:{day:"—",time:"—"};
+}
+function persistedRows(data) {
+  if(data?.id_vehiculo!==VEHICLE_ID||!Array.isArray(data.movimientos))throw Error("Respuesta de historial inválida");
+  const seen=new Set();
+  return data.movimientos.filter(r=>{
+    if(r?.id_vehiculo!==VEHICLE_ID||!Number.isInteger(r.id_historial)||seen.has(r.id_historial))return false;
+    seen.add(r.id_historial);return true;
+  }).slice(0,10);
+}
+function renderRdsHistory(rows) {
+  const body=$("rdsHistory");body.replaceChildren();
+  $("rdsCount").textContent=rows.length+" / 10";
+  if(!rows.length){
+    const tr=document.createElement("tr"),td=document.createElement("td");
+    td.colSpan=4;td.className="history-empty";td.textContent="No hay registros en RDS.";tr.append(td);body.append(tr);return;
+  }
+  for(const r of rows){
+    const tr=document.createElement("tr");
+    const stamp=historyStamp(r.fecha_hora);
+    for(const value of [r.comando?.replaceAll("_"," ")||"Comando no disponible",r.codigo??"—",r.origen||"—",stamp.day+" · "+stamp.time]){
+      const td=document.createElement("td");td.textContent=String(value);tr.append(td);
+    }
+    body.append(tr);
+  }
+}
+async function loadRdsHistory() {
+  if(!voiceAvailable())return;
+  const expected=token, serial=++historyRequest;
+  historyAbort?.abort();const abort=new AbortController();historyAbort=abort;
+  $("refreshHistory").disabled=true;
+  $("rdsHistoryStatus").textContent="Consultando Amazon RDS…";
+  const current=()=>serial===historyRequest&&token===expected&&voiceAvailable()&&!abort.signal.aborted;
+  try {
+    const data=await api("/invitado/vehiculos/"+VEHICLE_ID+"/historial",{signal:abort.signal});
+    if(!current())return;
+    renderRdsHistory(persistedRows(data));
+    $("rdsHistoryStatus").textContent="Fuente: Amazon RDS · Actualizado "+new Date().toLocaleTimeString("es-MX");
+  }catch{
+    if(current())$("rdsHistoryStatus").textContent="No se pudo actualizar RDS. Los registros visibles, si existen, pueden estar desactualizados.";
+  }finally{
+    if(current()){$("refreshHistory").disabled=false;historyAbort=null;}
+  }
+}
 const movementHistory = [];
 const seenMovementIds = new Set();
 
@@ -475,6 +532,7 @@ function revokeVoiceSession() {
     $("recordStatus").textContent = "Sesión perdida; prueba WSS sin confirmar. No se reenviará.";
   }
   voiceSession = false;
+  clearRdsHistory();
   proposal = null;
   proposalExecutable = false;
   showProposal(false);
@@ -515,6 +573,7 @@ async function startSession() {
         if (socket === currentSocket && token === currentToken && socket?.readyState === WebSocket.OPEN && $("wsState").textContent === "Conectado") {
           voiceSession = true;
           void loadDemos();
+          void loadRdsHistory();
           refreshVoiceControls();
           if (!ready) status("Asistente disponible", "Puedes grabar sin placa. Los movimientos físicos están bloqueados.");
         }
@@ -526,6 +585,7 @@ async function startSession() {
       if (message.id_vehiculo != null && message.id_vehiculo !== VEHICLE_ID) return;
       if (typeof message.tipo === "string" && message.tipo.startsWith("demo_prueba_")) {handleDemoEvent(message); return;}
       if (movementRecord(message)) renderMovementHistory();
+      if(message.tipo==="movimiento" && message.id_vehiculo===VEHICLE_ID && message.simulacion!==true)void loadRdsHistory();
       logActivity("WSS", String(message.tipo || "Evento recibido"));
       if (message.tipo === "movimiento_prueba" || message.tipo === "error_prueba_voz") {
         logActivity("WSS", JSON.stringify(message));
@@ -600,6 +660,7 @@ async function sendCommand(command, isStop = false) {
       method:"POST", headers:{"Content-Type":"application/json"},
       body:JSON.stringify({id_comando:command.id_comando})
     });
+    void loadRdsHistory();
     if (isStop) {
       const persistence = result.estado_persistido === false ? " No se pudo guardar el estado en RDS." : "";
       status("Evento DETENER enviado a la placa", `Sin confirmación física individual.${persistence}`);
@@ -617,6 +678,7 @@ $("stopButton").addEventListener("click", () => {
   // STOP usa la API directamente; no pasa por reconocimiento ni confirmación de voz.
   sendCommand(stopCommand, true);
 });
+$("refreshHistory").addEventListener("click",()=>void loadRdsHistory());
 $("demoCancel")?.addEventListener("click",cancelDemoPreview);
 $("diagConsent").addEventListener("change", clearLocalText);
 $("diagClear").addEventListener("click", clearLocalText);
