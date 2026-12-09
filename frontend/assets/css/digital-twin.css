@@ -1,0 +1,8 @@
+#view-twin[hidden]{display:none!important}
+.twin-stage{height:clamp(260px,54vh,560px);width:100%;position:relative;background:#e6e9ed;border-radius:12px;overflow:hidden}
+.twin-stage canvas{display:block;width:100%;height:100%;touch-action:none}
+.twin-stage:fullscreen{height:100%;width:100%;border-radius:0}
+.twin-toolbar{display:flex;flex-wrap:wrap;gap:.6rem;margin:.8rem 0}
+.twin-indicators{display:flex;flex-wrap:wrap;gap:1rem;margin:.8rem 0}
+.twin-indicators span{overflow-wrap:anywhere}
+.view-tabs{flex-wrap:wrap}

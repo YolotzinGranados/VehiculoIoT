@@ -1,3 +1,4 @@
+import { createTwinViewer } from './digital-twin/viewer.js';
 import { MonitorView } from './ui/monitor-view.js';
 import { APP_CONFIG } from './config/app-config.js';
 import { HttpClient, getAccessToken } from './api/http-client.js';
@@ -36,13 +37,21 @@ const connectivityView = new ConnectivityView();
 const notifications = new NotificationsView();
 const monitorView = new MonitorView({ http, vehicleId });
 
+let twinViewer;
+let twinActive = false;
 function bindViews() {
-  const tabs = [$('#tab-control'), $('#tab-monitor')];
+  const tabs = [$('#tab-control'), $('#tab-monitor'), $('#tab-twin')];
+  twinViewer = createTwinViewer($('#view-twin'));
 
   const select = (index) => {
-    if (index === 1) {
-      neutralizeBoth();
+    if (index === 2 && (dispatcher.isBusy() || demoRequests || demoController.isActive() || manualControlActive())) {
+      notifications.show('Gemelo digital', 'Suelta los controles y cancela las DEMOS antes de abrir el visor.', 'warning');
+      return;
     }
+    twinActive = index === 2;
+    if (index !== 0) neutralizeBoth();
+    if (twinActive) manualControlEnabled = false;
+    updateControlAvailability();
 
     tabs.forEach((tab, i) => {
       tab.setAttribute('aria-selected', String(i === index));
@@ -53,9 +62,8 @@ function bindViews() {
       ).hidden = i !== index;
     });
 
-    if (index === 1) {
-      monitorView.refresh();
-    }
+    if (index === 1) monitorView.refresh();
+    if (twinActive) twinViewer.start(); else twinViewer.stop();
   };
 
   tabs.forEach((tab, index) => {
@@ -73,7 +81,7 @@ function bindViews() {
 
       event.preventDefault();
 
-      const next = event.key === 'Home' ? 0 : event.key === 'End' ? 1 : 1 - index;
+      const next = event.key === 'Home' ? 0 : event.key === 'End' ? tabs.length - 1 : (index + (event.key === 'ArrowRight' ? 1 : -1) + tabs.length) % tabs.length;
       select(next);
       tabs[next].focus();
     });
@@ -101,7 +109,7 @@ let controlsView;
 let demoView;
 
 function hasApiControlAccess() {
-  return !switchingVehicle
+  return !twinActive && !switchingVehicle
     && apiReady
     && rdsReady
     && vehicleActive
@@ -826,6 +834,7 @@ async function init() {
   window.__CONTROL_IOT_SHUTDOWN__ = () => {
     neutralizeBoth();
     websocketClient.stop();
+    twinViewer?.destroy();
   };
 
   bindViews();
