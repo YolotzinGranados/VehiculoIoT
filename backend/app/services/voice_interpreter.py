@@ -9,6 +9,7 @@ import logging
 import unicodedata
 
 from app.core.exceptions import ServiceUnavailableError
+from app.services.guest_demo_preview import demo_intent
 
 logger = logging.getLogger(__name__)
 
@@ -195,6 +196,8 @@ def _groq(audio: bytes, mime_type: str, filename: str, catalog: list[dict],
         if ((isinstance(silence, (int, float)) and silence >= 0.6)
                 or (isinstance(confidence, (int, float)) and confidence < -1.0)):
             return {"transcripcion": transcript, "comando": None, "audio_incierto": True}
+    if demo_intent(transcript):
+        return {"transcripcion": transcript, "comando": None, "metodo": "demo"}
     alias = _groq_alias(transcript, catalog)
     if alias:
         return {"transcripcion": transcript, "comando": alias, "metodo": "alias"}
