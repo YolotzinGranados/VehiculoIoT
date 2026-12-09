@@ -3,6 +3,7 @@ import asyncio
 import re
 import unicodedata
 import uuid
+from datetime import datetime, timezone
 from app.core.exceptions import ConflictError, ForbiddenError
 
 ALLOWED_DEMOS = {2:"excavacion basica",3:"retroceso con paradas",4:"giro y brazo",5:"prueba del brazo",6:"recorrido completo"}
@@ -14,18 +15,25 @@ def normalize(text):
 def demo_intent(text):
     phrase = normalize(text)
     phrase = re.sub(r"^por favor,? |,? por favor$", "", phrase)
-    if phrase in {"muestrame las demostraciones","muestrame las demos","que demos hay","que demostraciones hay","lista las demos","demos disponibles"}:
+    if phrase in {"muestrame el catalogo de demostraciones","muestrame el catalogo de demos","consulta el catalogo de demos","muestrame las demostraciones","muestrame las demos","que demos hay","que demostraciones hay","lista las demos","demos disponibles"}:
         return ("lista", None)
     if phrase in {"cancela la demo","cancela la demostracion","deten la demo","deten la demostracion","cancelar demo"}:
         return ("cancelar", None)
     if phrase in {"muestrame como funciona el brazo","muestrame el funcionamiento del brazo"}:
         return ("demo",5)
+    numbers = {"dos":2,"tres":3,"cuatro":4,"cinco":5,"seis":6}
+    short = re.fullmatch(r"(?:la )?(?:demo|demostracion)(?: numero)? (.+)", phrase)
+    if short:
+        target = short.group(1)
+        for ident,name in ALLOWED_DEMOS.items():
+            if target in {str(ident),name} or numbers.get(target)==ident:
+                return ("demo",ident)
     prefix = r"(?:ejecuta|ejecutar|inicia|iniciar|realiza|haz|muestrame|quiero ver|quiero que ejecutes|necesito que realices) (?:la |el |una )?(?:(?:demo|demostracion)(?: de| numero)? )?"
     match = re.fullmatch(prefix + r"(.+)", phrase)
     if match:
         target = match.group(1)
         for ident,name in ALLOWED_DEMOS.items():
-            if target in {name,str(ident)}:
+            if target in {name,str(ident)} or numbers.get(target)==ident:
                 return ("demo",ident)
     return None
 
@@ -64,7 +72,7 @@ async def stream_preview(send, check, vehicle, ident, name, moves, request_id):
           "request_id":request_id,"simulacion":True,"confirmacion_fisica":False,"estado_persistido":False}
     async def emit(kind, **fields):
         check()
-        await send({"tipo":kind,**base,**fields})
+        await send({"tipo":kind,**base,"marca_temporal":datetime.now(timezone.utc).isoformat(),**fields})
     await emit("demo_prueba_inicio")
     for index,m in enumerate(moves,1):
         await emit("demo_prueba_movimiento",indice=index,orden=int(m["orden"]),

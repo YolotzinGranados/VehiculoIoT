@@ -40,7 +40,7 @@ jobs:
       - name: Check voice assistant JavaScript
         run: node --check ../frontend/voice-assistant/assets/app.js
       - name: Test SOL local audio and activation
-        run: node --test ../frontend/voice-assistant/tests/sol-vosk.test.cjs
+        run: node --test ../frontend/voice-assistant/tests/sol-vosk.test.cjs ../frontend/voice-assistant/tests/wss-history.test.cjs
       - name: Verify SOL Vosk deployment assets
         run: bash ../frontend/voice-assistant/scripts/prepare-vosk.sh /tmp/sol-vosk-assets
       - name: Compile backend

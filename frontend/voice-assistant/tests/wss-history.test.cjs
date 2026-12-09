@@ -6,7 +6,7 @@ const path = require("node:path");
 const source = fs.readFileSync(path.join(__dirname,"../assets/app.js"),"utf8");
 function harness(){
  const elements=new Map();
- const document={addEventListener(){},getElementById(id){if(!elements.has(id))elements.set(id,{children:[],dataset:{},textContent:"",getContext(){return null},prepend(){},addEventListener(){}});return elements.get(id)}};
+ const document={createElement(){return {textContent:""}},addEventListener(){},getElementById(id){if(!elements.has(id))elements.set(id,{children:[],dataset:{},textContent:"",getContext(){return null},prepend(){},addEventListener(){}});return elements.get(id)}};
  const ctx=vm.createContext({document,window:{addEventListener(){}}});
  vm.runInContext(source,ctx);return s=>vm.runInContext(s,ctx);
 }
@@ -24,4 +24,12 @@ test("keeps physical and simulated events distinct and code zero valid",()=>{
  const run=harness();run("movementRecord("+event(1)+")");run("movementRecord("+event(2,{tipo:"movimiento",simulacion:false,comando:"DETENER",codigo:0,id_comando:19})+")");
  assert.equal(run("movementHistory[0].simulated"),false);assert.equal(run("movementHistory[0].code"),0);assert.equal(run("movementHistory[1].simulated"),true);
  assert.equal(run('movementDate("invalid").time'),"—");
+});
+
+test("demo history requires matching simulation request and deduplicates",()=>{
+ const run=harness();run('demoPreview={id:3,rid:"req"}');
+ const extra={tipo:"demo_prueba_movimiento",id_demo:3,request_id:"req",demo:"Retroceso con paradas",confirmacion_fisica:false,estado_persistido:false};
+ run("movementRecord("+event(1,extra)+")");run("movementRecord("+event(1,extra)+")");
+ for(const bad of [{request_id:"other"},{id_demo:4},{simulacion:false},{confirmacion_fisica:true}])run("movementRecord("+event(2,{...extra,...bad})+")");
+ assert.equal(run("movementHistory.length"),1);assert.equal(run("movementHistory[0].demoId"),3);assert.equal(run("movementHistory[0].simulated"),true);
 });

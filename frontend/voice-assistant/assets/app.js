@@ -30,17 +30,21 @@ async function loadDemos() {
 function finishDemoPreview(text) {
   if(demoPreview)clearTimeout(demoPreview.timer);
   demoPreview=null;
-  if(demoNode("demoStatus")){demoNode("demoStatus").textContent=text;demoNode("demoCancel").disabled=true;renderDemos();}
+  if(demoNode("demoStatus")){demoNode("demoStatus").textContent=text;demoNode("demoCancel").disabled=true;renderDemos();$("recordStatus").textContent=text;}
 }
 function startDemoPreview(id) {
-  if(!voiceAvailable()||document.hidden||demoPreview||pendingTest||busy||!demoCatalog.some(d=>d.id_demo===id))return;
+  const selected=demoCatalog.find(d=>d.id_demo===id);
+  const error=!voiceAvailable()||document.hidden?"Sesión no disponible.":demoPreview?"Ya hay una simulación activa.":pendingTest||busy?"Espera a que termine la orden pendiente.":!selected?"DEMO no disponible en el catálogo.":null;
+  if(error){$("recordStatus").textContent=error;return false;}
   clearSolProposal();
   const rid=crypto.randomUUID();
   demoPreview={id,rid,timer:setTimeout(()=>{cancelDemoPreview();finishDemoPreview("Simulación sin respuesta; no se reintentará.");},310000)};
   demoNode("demoStatus").textContent="Solicitando simulación WSS…";
   demoNode("demoProgress").textContent="0 / —";demoNode("demoCurrent").textContent="—";demoNode("demoCancel").disabled=false;renderDemos();
   try {socket.send(JSON.stringify({tipo:"iniciar_demo_prueba",id_demo:id,request_id:rid}));}
-  catch {finishDemoPreview("No se pudo solicitar la simulación.");}
+  catch {finishDemoPreview("No se pudo solicitar la simulación.");$("recordStatus").textContent="No se pudo solicitar la simulación.";return false;}
+  $("recordStatus").textContent="Solicitando DEMO "+id+" · "+selected.nombre;
+  return true;
 }
 function cancelDemoPreview() {
   if(!demoPreview)return;
@@ -51,8 +55,8 @@ function handleDemoEvent(m) {
   if(!demoPreview||m.simulacion!==true||m.id_vehiculo!==VEHICLE_ID)return;
   if(m.tipo==="demo_prueba_error" && !m.request_id){finishDemoPreview(m.mensaje||"Simulación rechazada.");return;}
   if(m.request_id!==demoPreview.rid||m.id_demo!==demoPreview.id)return;
-  if(m.tipo==="demo_prueba_inicio"){demoNode("demoStatus").textContent=m.demo+" · Simulación";demoNode("demoProgress").textContent="0 / "+m.total_movimientos;}
-  if(m.tipo==="demo_prueba_movimiento"){demoNode("demoProgress").textContent=m.indice+" / "+m.total_movimientos;demoNode("demoCurrent").textContent=m.comando+" · Código "+m.codigo;}
+  if(m.tipo==="demo_prueba_inicio"){demoNode("demoStatus").textContent=m.demo+" · Simulación";demoNode("demoProgress").textContent="0 / "+m.total_movimientos;$("recordStatus").textContent="DEMO "+m.id_demo+" iniciada · Solo simulación."; }
+  if(m.tipo==="demo_prueba_movimiento"){if(movementRecord(m))renderMovementHistory();demoNode("demoProgress").textContent=m.indice+" / "+m.total_movimientos;demoNode("demoCurrent").textContent=m.comando+" · Código "+m.codigo;}
   if(m.tipo==="demo_prueba_fin")finishDemoPreview("Simulación finalizada · Sin movimiento físico.");
   if(m.tipo==="demo_prueba_cancelada")finishDemoPreview("Simulación cancelada.");
   if(m.tipo==="demo_prueba_error")finishDemoPreview(m.mensaje||"Simulación interrumpida.");
@@ -267,8 +271,10 @@ const seenMovementIds = new Set();
 
 function movementRecord(message) {
   if (!message || message.id_vehiculo !== VEHICLE_ID) return null;
-  if (message.tipo !== "movimiento" && message.tipo !== "movimiento_prueba") return null;
-  if (message.tipo === "movimiento_prueba" && message.simulacion !== true) return null;
+  const isDemo=message.tipo==="demo_prueba_movimiento";
+  if (message.tipo !== "movimiento" && message.tipo !== "movimiento_prueba" && !isDemo) return null;
+  if ((message.tipo === "movimiento_prueba" || isDemo) && message.simulacion !== true) return null;
+  if (isDemo && (!demoPreview || message.request_id!==demoPreview.rid || message.id_demo!==demoPreview.id || message.confirmacion_fisica!==false || message.estado_persistido!==false)) return null;
   if (typeof message.event_id !== "string" || !message.event_id.trim()
       || typeof message.comando !== "string" || !message.comando.trim()
       || !Number.isInteger(message.codigo) || !Number.isInteger(message.id_comando)) return null;
@@ -276,8 +282,9 @@ function movementRecord(message) {
   seenMovementIds.add(message.event_id);
   const record = {
     id:message.event_id, command:message.comando, code:message.codigo,
-    commandId:message.id_comando, origin:typeof message.origen === "string" ? message.origen : "No indicado",
-    simulated:message.tipo === "movimiento_prueba", timestamp:message.marca_temporal
+    commandId:message.id_comando, origin:isDemo?"DEMO "+message.id_demo:typeof message.origen === "string" ? message.origen : "No indicado",
+    demoId:isDemo?message.id_demo:null, demoName:isDemo?String(message.demo||""):"",
+    simulated:isDemo||message.tipo === "movimiento_prueba", timestamp:message.marca_temporal
   };
   movementHistory.unshift(record);
   if (movementHistory.length > 10) movementHistory.pop();
@@ -295,7 +302,7 @@ function renderMovementHistory() {
   $("latestCommand").textContent = latest ? latest.command.replaceAll("_"," ") : "Sin movimientos";
   $("latestMeta").textContent = latest ? "Código " + latest.code + " · ID " + latest.commandId + " · " + latest.origin : "Esperando un evento WSS.";
   $("latestKind").hidden = !latest;
-  $("latestKind").textContent = latest ? (latest.simulated ? "Prueba WSS · Sin movimiento físico" : "Evento de movimiento · Sin confirmación física") : "";
+  $("latestKind").textContent = latest ? (latest.simulated ? (latest.demoId?"Simulación WSS · "+latest.demoName+" · Sin movimiento físico":"Prueba WSS · Sin movimiento físico") : "Evento de movimiento · Sin confirmación física") : "";
   $("latestKind").dataset.kind = latest?.simulated ? "test" : "physical";
   const stamp = movementDate(latest?.timestamp);
   $("latestDate").textContent = stamp.day;
@@ -315,7 +322,7 @@ function renderMovementHistory() {
     const label = document.createElement("strong"); label.textContent = item.command.replaceAll("_"," ");
     const kind = document.createElement("small"); kind.className = "event-kind";
     kind.dataset.kind = item.simulated ? "test" : "physical";
-    kind.textContent = item.simulated ? "Prueba" : "Evento físico";
+    kind.textContent = item.simulated ? (item.demoId?"DEMO "+item.demoId+" · Prueba":"Prueba") : "Evento físico";
     name.append(label, kind);
     const code = document.createElement("td"); code.textContent = String(item.code);
     const time = document.createElement("td"), when = movementDate(item.timestamp);
@@ -650,9 +657,9 @@ async function submitAudio(blob, duration, recordingToken, clipEpoch) {
       const heard = result.transcripcion ? ` Escuché: «${result.transcripcion}».` : "";
       throw new Error((result.mensaje || "No se reconoció una orden válida.") + heard);
     }
-    if(result.tipo==="demo_lista"){await loadDemos();$("recordStatus").textContent="Consulta el catálogo de DEMOS.";return;}
+    if(result.tipo==="demo_lista"){await loadDemos();$("recordStatus").textContent=demoCatalog.length?"Catálogo: "+demoCatalog.map(d=>"ID "+d.id_demo+" · "+d.nombre).join("; "):"No hay DEMOS disponibles.";return;}
     if(result.tipo==="demo_cancelar"){cancelDemoPreview();$("recordStatus").textContent=demoPreview?"Cancelación solicitada.":"No hay simulación activa.";return;}
-    if(result.tipo==="demo_prueba"){startDemoPreview(result.id_demo);$("recordStatus").textContent="Solicitud de simulación de DEMO.";return;}
+    if(result.tipo==="demo_prueba"){startDemoPreview(result.id_demo);return;}
     proposal = result;
     proposalExecutable = physicallyReadyAtSubmission && ready && deviceEpoch === epochAtSubmission;
     $("transcript").textContent = result.transcripcion;
