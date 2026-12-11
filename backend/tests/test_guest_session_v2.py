@@ -58,3 +58,23 @@ def test_invalid_credentials_denied_before_database(sid, token):
     with pytest.raises(UnauthorizedError):
         service.validate(sid, token, 1, "sol")
     repo.configuration.assert_not_called()
+
+
+def test_reserve_matches_verified_mysql_contract():
+    repo, service = setup_session()
+    repo.reserve.return_value = ({
+        "id_sesion": SID, "id_vehiculo": 1,
+        "inicio": "2026-12-10 12:00:00",
+        "expiracion": "2026-12-10 12:15:00",
+        "estado": "reservada",
+        "permisos": {"control": 1, "sol": 1, "demos": 1,
+                     "gemelo_digital": 0, "laboratorio_cv": 0,
+                     "laboratorio_sensorial": 0, "max_movimientos_demo": 30,
+                     "max_duracion_demo_segundos": 180}
+    }, TOKEN)
+    result = service.reserve(1, "sol")
+    assert result["id_sesion"] == SID
+    assert result["estado"] == "reservada"
+    assert result["access_token"] == TOKEN
+    assert result["expiracion"] == "2026-12-10 12:15:00"
+    repo.reserve.assert_called_once_with(1)
