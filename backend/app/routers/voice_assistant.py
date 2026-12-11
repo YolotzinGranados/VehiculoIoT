@@ -10,15 +10,17 @@ import uuid
 from typing import Literal
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
-from fastapi import APIRouter, Depends, File, Form, Header, Request, UploadFile, WebSocket, WebSocketDisconnect
+from fastapi import APIRouter, Depends, File, Form, Header, Request, Response, UploadFile, WebSocket, WebSocketDisconnect
 from fastapi.concurrency import run_in_threadpool
 
 from app.core.config import FRONTEND_ALLOWED_ORIGINS, get_settings
-from app.core.dependencies import crear_vehiculo_service, crear_estado_service, get_comando_service, get_db, get_demo_runner, get_demo_service, get_historial_service, get_movimiento_service, get_ws_manager
+from app.core.dependencies import crear_vehiculo_service, crear_estado_service, get_comando_service, get_db, get_demo_runner, get_demo_service, get_executor, get_historial_service, get_movimiento_service, get_ws_manager
 from app.core.exceptions import ConflictError, ForbiddenError, ServiceUnavailableError, UnauthorizedError
 from app.models.historial import HistorialOut
 from app.models.voice import GuestControlSessionIn, GuestMovementIn, VoiceInterpretOut
 from app.repositories.auth_repository import AuthRepository
+from app.repositories.guest_session_repository import GuestSessionRepository
+from app.services.guest_session_v2 import GuestSessionV2
 from app.repositories.comando_repository import ComandoRepository
 from app.repositories.demo_repository import DemoRepository
 from app.services.comando_service import ComandoService
@@ -123,6 +125,22 @@ async def crear_sesion_control(
 ):
     # La ruta se conserva para clientes existentes, sin emitir leases heredados.
     raise ServiceUnavailableError("Sesiones SOL V2 pendientes de integración segura")
+
+
+@router.get("/invitado/v2/vehiculos/{id_vehiculo}/sesion")
+def consultar_sesion_v2(
+    id_vehiculo: int, response: Response,
+    session_id: str = Header(alias="X-Guest-Session"),
+    authorization: str | None = Header(default=None, alias="Authorization"),
+    db=Depends(get_db), executor=Depends(get_executor),
+):
+    """Consulta sin actividad, reserva nueva ni acceso al dispositivo."""
+    token = _token_from_header(authorization)
+    service = GuestSessionV2(GuestSessionRepository(executor))
+    result = service.validate(session_id, token, id_vehiculo, "sol")
+    _assert_guest_vehicle(db, id_vehiculo)
+    response.headers["Cache-Control"] = "no-store"
+    return {**result, "control_fisico_habilitado": False}
 
 
 @router.delete("/invitado/sesion-control")
