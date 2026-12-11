@@ -60,8 +60,8 @@ class DemoRunner:
     def iniciar(self, id_vehiculo: int, preparacion: dict) -> EjecucionDemo:
         """Registra y lanza la DEMO. Es SÍNCRONO a propósito: comprobar y registrar sin
         ningún 'await' en medio hace imposible que dos solicitudes inicien a la vez."""
-        if id_vehiculo in self._activas:
-            raise ConflictError("Ya hay una DEMO en ejecución para este vehículo; cancélala o espera a que termine")
+        if self._activas:
+            raise ConflictError("Ya hay una DEMO en ejecución en la placa; cancélala o espera a que termine")
         demo = preparacion["demo"]
         ejecucion = EjecucionDemo(id_vehiculo, demo["id_demo"], demo["nombre"], len(preparacion["movimientos"]))
         self._activas[id_vehiculo] = ejecucion
@@ -104,7 +104,8 @@ class DemoRunner:
                     orden=mov["orden"], duracion_ms=mov["duracion_ms"], pausa_ms=mov["pausa_ms"], **base))
                 await self._esperar(ej, mov["duracion_ms"])
                 await self._esperar(ej, mov["pausa_ms"])
-            await self._emitir(id_v, ev.evento(ev.DEMO_FIN, id_v, **base))
+            accion = await self._finalizacion_segura(id_v, prep)
+            await self._emitir(id_v, ev.evento(ev.DEMO_FIN, id_v, accion=accion, **base))
         except _DemoCancelada:
             accion = await self._finalizacion_segura(id_v, prep)
             await self._emitir(id_v, ev.evento(ev.DEMO_CANCELADA, id_v, accion=accion, **base))
@@ -154,8 +155,12 @@ class DemoRunner:
         if not detener:
             return None
         try:
+            # Priorizar el envío de parada sobre la escritura en RDS.
+            enviado = await self._manager.enviar_prioritario_a_dispositivo(id_vehiculo, ev.evento(
+                ev.MOVIMIENTO, id_vehiculo, comando=detener["nombre"],
+                codigo=detener["codigo"], id_comando=detener["id_comando"], origen="DEMO"))
             await asyncio.to_thread(self._actualizar_estado, id_vehiculo, detener["id_comando"])
-            return detener["nombre"]
+            return detener["nombre"] if enviado else None
         except Exception:
             logger.exception("No se pudo dejar el vehículo %s en DETENER", id_vehiculo)
             return None
