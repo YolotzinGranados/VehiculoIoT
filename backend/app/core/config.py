@@ -50,6 +50,7 @@ class Settings(BaseSettings):
     esp8266_ws_token: Optional[SecretStr] = None
 
     # Asistente de voz y control temporal invitado
+    guest_v2_simulation: bool = False
     guest_control_ttl_seconds: int = 600
     guest_control_vehicle_id: int = 1
     groq_api_key: Optional[SecretStr] = None
