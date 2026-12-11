@@ -406,7 +406,7 @@ async function renderGuestSettings() {
         <div class="admin-form-grid">
           <label>Duración en minutos<input name="duracion_minutos" type="number" min="1" max="30" step="1" required value="${escapeHTML(config.duracion_minutos)}"></label>
           <label>Máximo de movimientos por DEMO<input name="max_movimientos_demo" type="number" min="1" max="30" step="1" required value="${escapeHTML(config.max_movimientos_demo)}"></label>
-          <label>Máximo de duración de DEMO (segundos)<input name="max_duracion_demo_segundos" type="number" min="1" step="1" required value="${escapeHTML(config.max_duracion_demo_segundos)}"></label>
+          <label>Máximo de duración de DEMO (segundos)<input name="max_duracion_demo_segundos" type="number" min="1" max="180" step="1" required value="${escapeHTML(config.max_duracion_demo_segundos)}"></label>
         </div>
         <h3>Módulos permitidos</h3>
         ${guestPermissionFields.map(([key, label]) => `<label><input type="checkbox" name="${key}" ${enabled(config[key]) ? 'checked' : ''}> ${label}</label>`).join('')}
@@ -423,7 +423,7 @@ async function renderGuestSettings() {
       for (const [key] of guestPermissionFields) body[key] = form.elements.namedItem(key).checked;
       for (const key of ['duracion_minutos', 'max_movimientos_demo', 'max_duracion_demo_segundos']) {
         const value = Number(form.elements.namedItem(key).value);
-        if (!Number.isSafeInteger(value) || value < 1 || value > (key === 'max_duracion_demo_segundos' ? 2147483647 : 30)) { feedback.textContent = 'Introduce límites enteros positivos válidos.'; return; }
+        if (!Number.isSafeInteger(value) || value < 1 || value > (key === 'max_duracion_demo_segundos' ? 180 : 30)) { feedback.textContent = 'Introduce límites enteros positivos válidos.'; return; }
         body[key] = value;
       }
       button.disabled = true;
