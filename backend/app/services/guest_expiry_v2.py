@@ -6,10 +6,11 @@ logger = logging.getLogger(__name__)
 
 
 class GuestExpiryV2:
-    def __init__(self, repository, interval_seconds=5):
+    def __init__(self, repository, interval_seconds=5, on_pending=None):
         if interval_seconds <= 0:
             raise ValueError("Intervalo inválido")
         self.repo = repository
+        self.on_pending = on_pending
         self.interval_seconds = interval_seconds
         self._stop = asyncio.Event()
         self.pending = ()
@@ -31,6 +32,8 @@ class GuestExpiryV2:
                     "id_sesion", "id_vehiculo", "estado", "expiracion",
                     "reserva_activa", "estado_final_sugerido")})
             self.pending = tuple(pending)
+            if self.on_pending:
+                await self.on_pending(self.pending)
             self.healthy = True
         except Exception:
             # Keep last known pending reservations on failure. No release.
