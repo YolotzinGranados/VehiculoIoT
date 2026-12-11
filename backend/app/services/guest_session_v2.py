@@ -1,6 +1,6 @@
 """Persistent guest session validation, not yet exposed to physical routes."""
 from uuid import UUID
-from app.core.exceptions import UnauthorizedError
+from app.core.exceptions import UnauthorizedError, ServiceUnavailableError
 from app.services.guest_permissions_v2 import require_configuration, require_snapshot
 
 
@@ -27,3 +27,35 @@ class GuestSessionV2:
         return {key: row[key] for key in (
             "id_sesion", "id_vehiculo", "estado", "segundos_restantes"
         )}
+
+    def reserve(self, vehicle_id, module):
+        """Internal operation; caller must first acquire exclusive device ownership."""
+        require_configuration(self.repo.configuration(), module)
+        row, token = self.repo.reserve(vehicle_id)
+        if (not isinstance(row, dict) or row.get("id_vehiculo") != vehicle_id
+                or row.get("estado") != "reservada" or not row.get("expiracion")):
+            raise ServiceUnavailableError("Respuesta de reserva no válida; requiere reconciliación")
+        try:
+            session_id = str(UUID(row["id_sesion"]))
+        except (KeyError, TypeError, ValueError, AttributeError) as exc:
+            raise ServiceUnavailableError("Identificador de reserva no válido") from exc
+        require_snapshot(row, module)
+        return {"id_sesion": session_id, "id_vehiculo": vehicle_id,
+                "estado": "reservada", "expiracion": row["expiracion"],
+                "access_token": token, "token_type": "bearer"}
+
+    def activate(self, session_id, token, vehicle_id, module):
+        """Internal operation; caller retains reservation on any failure."""
+        try:
+            session_id = str(UUID(session_id))
+        except (TypeError, ValueError, AttributeError) as exc:
+            raise UnauthorizedError("Sesión inválida") from exc
+        if not isinstance(token, str) or not 32 <= len(token) <= 128:
+            raise UnauthorizedError("Credencial inválida")
+        require_configuration(self.repo.configuration(), module)
+        row = self.repo.activate(session_id, token)
+        if (not isinstance(row, dict) or row.get("id_sesion") != session_id
+                or row.get("id_vehiculo") != vehicle_id or row.get("estado") != "activa"):
+            raise UnauthorizedError("No se pudo activar la sesión")
+        require_snapshot(row, module)
+        return self.validate(session_id, token, vehicle_id, module)
