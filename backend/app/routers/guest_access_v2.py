@@ -1,10 +1,12 @@
 """Guest access API for an explicitly isolated, hardware-disabled instance."""
 import asyncio
 from typing import Literal
-from fastapi import APIRouter, Header, Request, Response, WebSocket, WebSocketDisconnect
+from fastapi import APIRouter, Depends, Header, Request, Response, WebSocket, WebSocketDisconnect
 from pydantic import BaseModel, ConfigDict
 from app.core.config import get_settings, FRONTEND_ALLOWED_ORIGINS
-from app.core.exceptions import AppError, ServiceUnavailableError, UnauthorizedError
+from app.core.exceptions import AppError, ForbiddenError, ServiceUnavailableError, UnauthorizedError
+from app.core.dependencies import get_comando_service, get_demo_service
+from app.services.guest_demo_preview import allowed_catalog, validate_preview
 from app.repositories.guest_session_repository import GuestSessionRepository
 from app.services.guest_permissions_v2 import MODULE_FIELDS, _enabled
 
@@ -93,3 +95,49 @@ async def session_socket(websocket: WebSocket, session_id: str):
         pass
     except AppError:
         await websocket.close(code=4401)
+
+
+@router.get("/sesiones/{session_id}/comandos")
+async def commands(session_id: str, request: Request, response: Response,
+                   modulo: Literal["control", "sol"] = "control",
+                   authorization: str | None = Header(default=None),
+                   catalog=Depends(get_comando_service)):
+    service, token = service_for(request.app), credential(authorization)
+    vehicle = get_settings().guest_control_vehicle_id
+    await service.status(session_id, token, vehicle, module=modulo)
+    rows = await asyncio.to_thread(catalog.listar_por_vehiculo, vehicle)
+    await service.status(session_id, token, vehicle, module=modulo)
+    response.headers["Cache-Control"] = "no-store"
+    return [row for row in rows if row.get("activo")]
+
+
+@router.get("/sesiones/{session_id}/demos")
+async def demos(session_id: str, request: Request, response: Response,
+                authorization: str | None = Header(default=None),
+                demo_service=Depends(get_demo_service)):
+    service, token = service_for(request.app), credential(authorization)
+    vehicle = get_settings().guest_control_vehicle_id
+    await service.status(session_id, token, vehicle, module="demos")
+    rows = await asyncio.to_thread(demo_service.listar, vehicle)
+    await service.status(session_id, token, vehicle, module="demos")
+    response.headers["Cache-Control"] = "no-store"
+    return allowed_catalog(vehicle, rows)
+
+
+@router.get("/sesiones/{session_id}/demos/{demo_id}/secuencia")
+async def demo_sequence(session_id: str, demo_id: int, request: Request, response: Response,
+                        authorization: str | None = Header(default=None),
+                        demo_service=Depends(get_demo_service), catalog=Depends(get_comando_service)):
+    service, token = service_for(request.app), credential(authorization)
+    vehicle = get_settings().guest_control_vehicle_id
+    await service.status(session_id, token, vehicle, module="demos")
+    prep = await asyncio.to_thread(demo_service.preparar_ejecucion, vehicle, demo_id)
+    rows = await asyncio.to_thread(catalog.listar_por_vehiculo, vehicle)
+    status = await service.status(session_id, token, vehicle, module="demos")
+    limits = status["permisos"]
+    moves = validate_preview(vehicle, demo_id, prep, rows,
+                             max_movimientos=limits["max_movimientos_demo"],
+                             max_duracion_segundos=limits["max_duracion_demo_segundos"])
+    response.headers["Cache-Control"] = "no-store"
+    return {"simulacion": True, "confirmacion_fisica": False,
+            "movimientos": moves, "id_demo": demo_id}
