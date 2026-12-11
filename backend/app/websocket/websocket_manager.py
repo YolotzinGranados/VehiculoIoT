@@ -27,6 +27,9 @@ class WebSocketManager:
         self._guest_reservation_until = 0.0
         self._guest_client: Optional[WebSocket] = None
         self._reservation_lock = threading.RLock()
+        # Serializa la admisión de movimientos manuales y el inicio de DEMOS.
+        self.command_admission = asyncio.Lock()
+        self._control_owner = None
 
     @property
     def vehiculo_activo(self) -> Optional[int]:
@@ -53,7 +56,7 @@ class WebSocketManager:
         with self._reservation_lock:
             self._guest_reservation_until = 0.0
 
-    def registrar(self, id_vehiculo: int, websocket: WebSocket, guest: bool = False) -> bool:
+    def registrar(self, id_vehiculo: int, websocket: WebSocket, guest: bool = False, owner=None) -> bool:
         """Registra un navegador autorizado; el lock impide competir con el lease invitado."""
         with self._reservation_lock:
             self._purge_guest_reservation()
@@ -61,7 +64,10 @@ class WebSocketManager:
                 return False
             if guest and (not self._guest_reservation_until or self._guest_client is not None):
                 return False
+            if self.total_clientes_globales() > 0:
+                return False
             self._clientes[id_vehiculo].add(websocket)
+            self._control_owner = (id_vehiculo, owner)
             if guest:
                 self._guest_client = websocket
         logger.info("WS navegador conectado al vehículo %s (%s clientes)",
@@ -77,6 +83,12 @@ class WebSocketManager:
                     del self._clientes[id_vehiculo]
             if self._guest_client is websocket:
                 self._guest_client = None
+            if self.total_clientes_globales() == 0:
+                self._control_owner = None
+
+    def control_autorizado(self, id_vehiculo: int, owner) -> bool:
+        with self._reservation_lock:
+            return owner is not None and self._control_owner == (id_vehiculo, owner)
 
     def total_clientes(self, id_vehiculo: int) -> int:
         return len(self._clientes.get(id_vehiculo, ()))
