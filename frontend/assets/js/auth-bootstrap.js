@@ -246,6 +246,7 @@ const modules = [
   ['asignaciones', '⇄', 'Asignaciones', 'Vehículos asignados a clientes'],
   ['demos', '▶', 'Demostraciones', 'Secuencias de operación y exhibición'],
   ['auditoria', '◷', 'Actividad', 'Historial y trazabilidad del sistema'],
+  ['invitados', '◎', 'Invitados', 'Permisos temporales y reservas pendientes'],
 ];
 
 function adminShell(title, active, content) {
@@ -373,6 +374,76 @@ async function openAdminPage(page) {
   if (page === 'asignaciones') return renderAssignments();
   if (page === 'demos') return renderDemos();
   if (page === 'auditoria') return renderAudit();
+  if (page === 'invitados') return renderGuestSettings();
+}
+
+const guestPermissionFields = [
+  ['permitir_control', 'CONTROL'],
+  ['permitir_sol', 'SOL'],
+  ['permitir_demos', 'DEMOS'],
+  ['permitir_gemelo_digital', 'Gemelo digital'],
+  ['permitir_laboratorio_cv', 'Laboratorio de visión artificial'],
+  ['permitir_laboratorio_sensorial', 'Laboratorio sensorial'],
+];
+
+async function renderGuestSettings() {
+  adminShell('Gestión de invitados', 'invitados', `
+    <div class="admin-section-heading"><div><h2>Acceso temporal sin cuenta</h2>
+    <p>Configura permisos y límites. La activación permanece bloqueada durante la integración V2.</p></div></div>
+    <section id="guest-settings-data" class="admin-data-panel" aria-live="polite">Consultando configuración…</section>
+    <section id="guest-reservations-data" class="admin-data-panel" aria-live="polite">Consultando reservas…</section>`);
+  const target = document.getElementById('guest-settings-data');
+  const reservations = document.getElementById('guest-reservations-data');
+  const enabled = value => value === true || value === 1;
+  try {
+    const config = await apiFetch('/admin/invitados/configuracion');
+    if (!target.isConnected) return;
+    target.innerHTML = `
+      <form id="guest-settings-form" class="admin-form">
+        <h3>Configuración de acceso</h3>
+        <p>Acceso global: <strong>${enabled(config.habilitado) ? 'Habilitado en RDS (requiere revisión)' : 'Deshabilitado'}</strong></p>
+        <label><input type="checkbox" disabled> Habilitar nuevas sesiones (pendiente de integración)</label>
+        <div class="admin-form-grid">
+          <label>Duración en minutos<input name="duracion_minutos" type="number" min="1" step="1" required value="${escapeHTML(config.duracion_minutos)}"></label>
+          <label>Máximo de movimientos por DEMO<input name="max_movimientos_demo" type="number" min="1" step="1" required value="${escapeHTML(config.max_movimientos_demo)}"></label>
+          <label>Máximo de duración de DEMO (segundos)<input name="max_duracion_demo_segundos" type="number" min="1" step="1" required value="${escapeHTML(config.max_duracion_demo_segundos)}"></label>
+        </div>
+        <h3>Módulos permitidos</h3>
+        ${guestPermissionFields.map(([key, label]) => `<label><input type="checkbox" name="${key}" ${enabled(config[key]) ? 'checked' : ''}> ${label}</label>`).join('')}
+        <p>Guardar mantendrá el acceso global deshabilitado.</p>
+        <button class="admin-action" type="submit">Guardar configuración</button>
+        <p id="guest-settings-feedback" role="status"></p>
+      </form>`;
+    const form = target.querySelector('form');
+    form.addEventListener('submit', async event => {
+      event.preventDefault();
+      const button = form.querySelector('[type="submit"]');
+      const feedback = form.querySelector('#guest-settings-feedback');
+      const body = { habilitado: false };
+      for (const [key] of guestPermissionFields) body[key] = form.elements.namedItem(key).checked;
+      for (const key of ['duracion_minutos', 'max_movimientos_demo', 'max_duracion_demo_segundos']) {
+        const value = Number(form.elements.namedItem(key).value);
+        if (!Number.isSafeInteger(value) || value < 1 || value > 2147483647) { feedback.textContent = 'Introduce límites enteros positivos válidos.'; return; }
+        body[key] = value;
+      }
+      button.disabled = true;
+      try {
+        await apiFetch('/admin/invitados/configuracion', { method: 'PUT', body });
+        if (target.isConnected) await renderGuestSettings();
+      } catch (error) { feedback.textContent = error.message; }
+      finally { button.disabled = false; }
+    });
+  } catch (error) { target.textContent = `No se pudo cargar la configuración: ${error.message}`; }
+  try {
+    const result = await apiFetch('/admin/invitados/reservas-pendientes');
+    if (!reservations.isConnected) return;
+    if (!Array.isArray(result.reservas)) throw new Error('Respuesta de reservas inválida');
+    reservations.innerHTML = `<h3>Reservas pendientes</h3><p>${result.bloqueado ? 'Dispositivo bloqueado por reserva pendiente.' : 'Sin bloqueo por reservas persistentes.'}</p>
+      <div class="admin-table-wrap"><table class="admin-table"><thead><tr><th>Sesión</th><th>Vehículo</th><th>Estado</th><th>Expiración</th><th>Vencida</th></tr></thead>
+      <tbody>${result.reservas.map(row => `<tr><td>${escapeHTML(row.id_sesion)}</td><td>${escapeHTML(row.id_vehiculo)}</td><td>${escapeHTML(row.estado)}</td><td>${escapeHTML(row.expiracion)}</td><td>${enabled(row.vencida) ? 'Sí' : 'No'}</td></tr>`).join('')}</tbody></table></div>
+      <button id="guest-reservations-refresh" class="admin-secondary" type="button">Actualizar</button>`;
+    reservations.querySelector('button').addEventListener('click', renderGuestSettings);
+  } catch (error) { reservations.textContent = `No se pudo verificar el bloqueo de reservas: ${error.message}`; }
 }
 
 let adminVehiclePage = 'inventario';
