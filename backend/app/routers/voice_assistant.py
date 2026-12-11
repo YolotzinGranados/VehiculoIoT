@@ -298,10 +298,19 @@ async def interpretar_voz(
     db=Depends(get_db),
     servicio=Depends(get_comando_service),
     demos=Depends(get_demo_service),
+    session_id: str | None = Header(default=None, alias="X-Guest-Session"),
 ):
     token = _token_from_header(authorization)
-    claims = request.app.state.guest_control.validate_token(token, require_attached=True)
-    vehicle_id = int(claims["vehicle_id"])
+    simulation = getattr(request.app.state, "guest_simulation_v2", None)
+    persistent = isinstance(session_id, str) and bool(session_id)
+    if persistent:
+        if simulation is None:
+            raise ServiceUnavailableError("SOL V2 no disponible")
+        vehicle_id = get_settings().guest_control_vehicle_id
+        await simulation.status(session_id, token, vehicle_id, module="sol")
+    else:
+        claims = request.app.state.guest_control.validate_token(token, require_attached=True)
+        vehicle_id = int(claims["vehicle_id"])
     await run_in_threadpool(_assert_guest_vehicle, db, vehicle_id)
 
     received_mime = (audio.content_type or "").lower()
@@ -334,6 +343,8 @@ async def interpretar_voz(
             "No fue posible interpretar el audio. Revisa la configuración del proveedor."
         ) from None
 
+    if persistent:
+        await simulation.status(session_id, token, vehicle_id, module="sol")
     transcript = str(proposal.get("transcripcion") or "").strip()
     command_name = proposal.get("comando")
     if not transcript:
@@ -343,6 +354,8 @@ async def interpretar_voz(
                                  mensaje="Audio poco fiable o posible silencio. Graba nuevamente en un lugar tranquilo.")
     intent = demo_intent(transcript)
     if intent and vehicle_id == 1:
+        if persistent:
+            await simulation.status(session_id, token, vehicle_id, module="demos")
         kind, ident = intent
         if kind != "demo":
             return VoiceInterpretOut(valido=True, transcripcion=transcript, tipo="demo_"+kind,
