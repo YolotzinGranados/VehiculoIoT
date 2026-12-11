@@ -99,6 +99,37 @@ class AuthRepository:
             finally:
                 cur.close()
 
+    def get_by_username(self, username: str):
+        with self.db.connection() as conn:
+            cur = conn.cursor(dictionary=True)
+            try:
+                cur.execute(
+                    """
+                    SELECT
+                        u.id_usuario,
+                        u.username,
+                        u.email,
+                        u.nombre,
+                        u.password_hash,
+                        u.activo,
+                        GROUP_CONCAT(
+                            r.codigo ORDER BY r.codigo
+                        ) AS roles_csv
+                    FROM auth_usuarios u
+                    LEFT JOIN auth_usuario_roles ur
+                        ON ur.id_usuario = u.id_usuario
+                    LEFT JOIN auth_roles r
+                        ON r.id_rol = ur.id_rol
+                    WHERE u.username = %s
+                    GROUP BY u.id_usuario
+                    """,
+                    (username.strip(),)
+                )
+                rows = cur.fetchall()
+                return self._user(rows[0]) if len(rows) == 1 else None
+            finally:
+                cur.close()
+
     def get_by_id(self, user_id: int):
         with self.db.connection() as conn:
             cur = conn.cursor(dictionary=True)
