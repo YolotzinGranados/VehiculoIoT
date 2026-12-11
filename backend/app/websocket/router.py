@@ -209,6 +209,9 @@ async def websocket_esp8266(websocket: WebSocket):
     usuario. La placa se autentica con ESP8266_WS_TOKEN, no con MAC ni ID manual.
     """
     settings = get_settings()
+    if getattr(settings, "guest_v2_simulation", False):
+        await websocket.close(code=CODIGO_SIN_PERMISO)
+        return
     configured = settings.esp8266_ws_token
     authorization = websocket.headers.get("authorization", "")
     expected = (
