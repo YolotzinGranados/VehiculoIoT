@@ -108,3 +108,35 @@ def test_empty_validation_result_is_denied():
     repo.validate.return_value = None
     with pytest.raises(UnauthorizedError):
         service.validate(SID, TOKEN, 1, "sol")
+
+
+def test_activation_matches_verified_sql_and_revalidates_effective_permissions():
+    repo, service = setup_session()
+    repo.activate.return_value = {
+        "id_sesion": SID, "id_vehiculo": 1, "estado": "activa",
+        "expiracion": "2026-12-10 12:15:00", "permisos": {"sol": 1}
+    }
+    result = service.activate(SID, TOKEN, 1, "sol")
+    assert result["estado"] == "activa"
+    assert result["segundos_restantes"] == 30
+    repo.activate.assert_called_once_with(SID, TOKEN)
+    repo.validate.assert_called_once_with(SID, TOKEN)
+
+
+def test_activation_denied_when_effective_permission_revoked():
+    repo, service = setup_session()
+    repo.activate.return_value = {
+        "id_sesion": SID, "id_vehiculo": 1, "estado": "activa",
+        "expiracion": "2026-12-10 12:15:00", "permisos": {"sol": 1}
+    }
+    repo.validate.return_value["permisos"] = {"sol": 0}
+    with pytest.raises(ForbiddenError):
+        service.activate(SID, TOKEN, 1, "sol")
+
+
+def test_activation_missing_row_denied():
+    repo, service = setup_session()
+    repo.activate.return_value = None
+    with pytest.raises(UnauthorizedError):
+        service.activate(SID, TOKEN, 1, "sol")
+    repo.validate.assert_not_called()
