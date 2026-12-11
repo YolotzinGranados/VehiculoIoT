@@ -25,6 +25,18 @@ class GuestSessionRepository:
     def configuration(self):
         return self._sp.call_one("sp_obtener_configuracion_invitado")
 
+    def update_configuration(self, *, habilitado, duracion_minutos,
+                             permitir_control, permitir_sol, permitir_demos,
+                             permitir_gemelo_digital, permitir_laboratorio_cv,
+                             permitir_laboratorio_sensorial, max_movimientos_demo,
+                             max_duracion_demo_segundos):
+        return self._sp.call_one("sp_actualizar_configuracion_invitado", (
+            habilitado, duracion_minutos, permitir_control, permitir_sol,
+            permitir_demos, permitir_gemelo_digital, permitir_laboratorio_cv,
+            permitir_laboratorio_sensorial, max_movimientos_demo,
+            max_duracion_demo_segundos,
+        ))
+
     def reserve(self, vehicle_id: int):
         session_id = str(uuid.uuid4())
         token = secrets.token_urlsafe(48)
