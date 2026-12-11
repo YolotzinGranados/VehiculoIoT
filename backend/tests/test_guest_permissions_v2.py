@@ -5,7 +5,7 @@ from app.services.guest_permissions_v2 import require_configuration, require_sna
 
 def test_enabled_module():
     require_configuration({"habilitado": 1, "permitir_sol": 1}, "sol")
-    require_snapshot({"permisos": '{"permitir_sol": true}'}, "sol")
+    require_snapshot({"permisos": '{"sol": true}'}, "sol")
 
 
 @pytest.mark.parametrize("config", [
@@ -19,7 +19,7 @@ def test_configuration_denies_missing_or_invalid_permission(config):
 
 @pytest.mark.parametrize("session", [
     None, {}, {"permisos": "invalid"}, {"permisos": []},
-    {"permisos": {"permitir_sol": False}},
+    {"permisos": {"sol": False}}, {"permisos": {"permitir_sol": True}},
 ])
 def test_snapshot_denies_invalid_permission(session):
     with pytest.raises(ForbiddenError):
