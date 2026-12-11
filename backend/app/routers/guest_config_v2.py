@@ -1,5 +1,5 @@
 """Configuración V2 de invitados: consulta administrativa sin secretos."""
-from fastapi import APIRouter, Depends, Response
+from fastapi import APIRouter, Depends, Request, Response
 from app.core.dependencies import get_executor, get_db
 from app.services.guest_recovery_v2 import list_pending_reservations
 from app.core.auth import require_roles
@@ -54,3 +54,14 @@ def pending_reservations(response: Response, db=Depends(get_db)):
     response.headers["Cache-Control"] = "no-store"
     rows = list_pending_reservations(db)
     return {"bloqueado": bool(rows), "reservas": rows}
+
+
+@router.get("/supervision", dependencies=[Depends(solo_admin)])
+async def supervision(request: Request, response: Response):
+    response.headers["Cache-Control"] = "no-store"
+    supervisor = getattr(request.app.state, "guest_expiry_v2", None)
+    if supervisor is None:
+        raise ServiceUnavailableError("Supervisor de invitados no disponible")
+    return {"saludable": supervisor.healthy,
+            "intervalo_segundos": supervisor.interval_seconds,
+            "pendientes_ultima_consulta": len(supervisor.pending)}
