@@ -7,7 +7,7 @@ from app.models.common import ActualizacionBase, EntradaBase
 
 class ComandoIn(EntradaBase):
     nombre: str = Field(..., min_length=1, max_length=60, examples=["AVANZAR"])
-    codigo: int = Field(..., ge=0, le=9999, description="Código numérico único dentro del vehículo", examples=[1])
+    codigo: int = Field(..., ge=0, le=9999, description="Código numérico único en el catálogo V2", examples=[1])
     descripcion: Optional[str] = Field(None, max_length=255)
 
 
