@@ -19,9 +19,20 @@ def test_existing_websocket_paths_registered():
 
     # Exercise actual ASGI routing, not FastAPI's internal router layout.
     # No lifespan, RDS, hardware or valid credentials are needed.
+    from types import SimpleNamespace
+    from unittest.mock import patch
+    from app.websocket import router as ws_router
+
     client = TestClient(app)
-    for path in ("/ws/esp8266", "/ws/vehiculos/1", "/invitado/ws/vehiculos/1"):
-        with pytest.raises(WebSocketDisconnect) as exc:
-            with client.websocket_connect(path):
-                pytest.fail("Una conexión sin credenciales no debe aceptarse")
-        assert exc.value.code == 4401
+    app.state.ws_manager = object()
+    app.state.guest_control = object()
+    try:
+        with patch.object(ws_router, "get_settings", return_value=SimpleNamespace(esp8266_ws_token=None)):
+            for path in ("/ws/esp8266", "/ws/vehiculos/1", "/invitado/ws/vehiculos/1"):
+                with pytest.raises(WebSocketDisconnect) as exc:
+                    with client.websocket_connect(path):
+                        pytest.fail("Una conexión sin credenciales no debe aceptarse")
+                assert exc.value.code == 4401
+    finally:
+        del app.state.ws_manager
+        del app.state.guest_control
