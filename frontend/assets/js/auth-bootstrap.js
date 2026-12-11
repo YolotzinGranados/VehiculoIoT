@@ -61,48 +61,17 @@ function renderLogin(message = '') {
       <h2>Iniciar sesión</h2>
       <p class="auth-muted">Accede a tu cuenta para utilizar la plataforma.</p>
       <form id="login-form">
-        <label for="login-email">Correo electrónico</label>
-        <input id="login-email" type="email" autocomplete="username" required maxlength="254">
+        <label for="login-email">Usuario o correo electrónico</label>
+        <input id="login-email" type="text" autocapitalize="none" spellcheck="false" autocomplete="username" required maxlength="254">
         <label for="login-password">Contraseña</label>
         <input id="login-password" type="password" autocomplete="current-password" required>
         <button type="submit" class="auth-primary">Iniciar sesión</button>
       </form>
-      <button id="show-register" class="auth-secondary" type="button">Crear cuenta de invitado</button>
+      <button id="guest-access" class="auth-secondary" type="button" disabled>Acceso temporal de invitado (próximamente)</button>
       <p id="auth-message" role="status" aria-live="polite">${escapeHTML(message)}</p>
     </section>`;
 
   document.getElementById('login-form')?.addEventListener('submit', login);
-  document.getElementById('show-register')?.addEventListener('click', () => renderRegister());
-}
-
-function renderRegister(message = '') {
-  authRoot.hidden = false;
-  authRoot.innerHTML = `
-    <section class="auth-card">
-      <div class="auth-brand">
-        <span class="auth-symbol">◈</span>
-        <div>
-          <p>YOLO · INTERNET OF THINGS</p>
-          <h1>CONTROL <span>IoT</span></h1>
-        </div>
-      </div>
-      <h2>Registro de invitado</h2>
-      <p class="auth-muted">Crea una cuenta para conocer nuestros vehículos.</p>
-      <form id="register-form">
-        <label for="guest-name">Nombre</label>
-        <input id="guest-name" required minlength="2" maxlength="120">
-        <label for="guest-email">Correo electrónico</label>
-        <input id="guest-email" type="email" autocomplete="email" required maxlength="254">
-        <label for="guest-password">Contraseña</label>
-        <input id="guest-password" type="password" autocomplete="new-password" minlength="12" required>
-        <button type="submit" class="auth-primary">Crear cuenta</button>
-      </form>
-      <button id="show-login" class="auth-secondary" type="button">Volver al inicio de sesión</button>
-      <p id="auth-message" role="status" aria-live="polite">${escapeHTML(message)}</p>
-    </section>`;
-
-  document.getElementById('register-form')?.addEventListener('submit', registerGuest);
-  document.getElementById('show-login')?.addEventListener('click', () => renderLogin());
 }
 
 async function postAuth(path, body = {}) {
@@ -163,31 +132,6 @@ async function login(event) {
   }
 }
 
-async function registerGuest(event) {
-  event.preventDefault();
-
-  const form = event.currentTarget;
-  const button = form.querySelector('[type="submit"]');
-  const message = document.getElementById('auth-message');
-
-  button.disabled = true;
-  message.textContent = 'Creando cuenta…';
-
-  try {
-    const result = await postAuth('registro-invitado', {
-      nombre: document.getElementById('guest-name').value.trim(),
-      email: document.getElementById('guest-email').value.trim(),
-      password: document.getElementById('guest-password').value,
-    });
-
-    await openSession(result);
-  } catch (error) {
-    message.textContent = error.message;
-  } finally {
-    button.disabled = false;
-  }
-}
-
 async function refreshAccessToken() {
   const result = await postAuth('refresh', {});
 
@@ -233,9 +177,8 @@ async function openSession(result) {
   const roles = Array.isArray(currentUser.roles) ? currentUser.roles : [];
 
   if (roles.includes('guest')) {
-    const expiresIn = Math.max(1, Number(result.expires_in) || 900);
-    guestExpiryTimer = window.setTimeout(expireGuestSession, expiresIn * 1000);
-    await renderGuest(Math.ceil(expiresIn / 60));
+    clearLocalSession();
+    renderLogin('El acceso con cuentas de invitado heredadas ya no está disponible.');
     return;
   }
 
