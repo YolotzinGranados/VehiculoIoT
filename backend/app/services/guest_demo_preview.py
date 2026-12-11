@@ -6,7 +6,19 @@ import uuid
 from datetime import datetime, timezone
 from app.core.exceptions import ConflictError, ForbiddenError
 
-ALLOWED_DEMOS = {2:"excavacion basica",3:"retroceso con paradas",4:"giro y brazo",5:"prueba del brazo",6:"recorrido completo"}
+# IDs y nombres del catálogo inicial de vehiculo_iot_v2.
+ALLOWED_DEMOS = {
+    1: "desplazamiento frontal",
+    2: "desplazamiento en reversa",
+    3: "giro a la izquierda",
+    4: "giro a la derecha",
+    5: "movimiento vertical de pala",
+    6: "movimiento lateral de pala",
+    7: "maniobra de desplazamiento",
+    8: "simulacion de excavacion",
+    9: "demostracion de iluminacion",
+    10: "demostracion general",
+}
 
 def normalize(text):
     text = unicodedata.normalize("NFD", str(text or "").lower())
@@ -21,7 +33,7 @@ def demo_intent(text):
         return ("cancelar", None)
     if phrase in {"muestrame como funciona el brazo","muestrame el funcionamiento del brazo"}:
         return ("demo",5)
-    numbers = {"dos":2,"tres":3,"cuatro":4,"cinco":5,"seis":6}
+    numbers = {"uno":1,"dos":2,"tres":3,"cuatro":4,"cinco":5,"seis":6,"siete":7,"ocho":8,"nueve":9,"diez":10}
     short = re.fullmatch(r"(?:la )?(?:demo|demostracion)(?: numero)? (.+)", phrase)
     if short:
         target = short.group(1)
@@ -41,17 +53,17 @@ def allowed_catalog(vehicle, rows):
     if vehicle != 1:
         return []
     return [{"id_demo":int(d["id_demo"]),"nombre":str(d["nombre"]),"descripcion":d.get("descripcion")}
-            for d in rows if int(d["id_demo"]) in ALLOWED_DEMOS and int(d["id_vehiculo"])==vehicle and d.get("activo")]
+            for d in rows if int(d["id_demo"]) in ALLOWED_DEMOS and int(d["id_vehiculo"])==vehicle and d.get("activo") and normalize(d["nombre"]) == ALLOWED_DEMOS[int(d["id_demo"])]]
 
-def validate_preview(vehicle, ident, prep, catalog):
+def validate_preview(vehicle, ident, prep, catalog, *, max_movimientos=30, max_duracion_segundos=180):
     if vehicle!=1 or ident not in ALLOWED_DEMOS:
         raise ForbiddenError("DEMO no autorizada para SOL")
     if not allowed_catalog(vehicle,[prep["demo"]]) or int(prep["demo"]["id_demo"])!=ident:
         raise ForbiddenError("DEMO no disponible")
     moves=prep["movimientos"]
     active={int(c["id_comando"]):c for c in catalog}
-    if not moves or len(moves)>100:
-        raise ConflictError("Secuencia vacía o superior a 100 movimientos")
+    if not moves or len(moves)>min(100, max_movimientos):
+        raise ConflictError("Secuencia vacía o superior al límite de movimientos")
     total=0
     for m in moves:
         c=active.get(int(m["id_comando"]))
@@ -61,8 +73,8 @@ def validate_preview(vehicle, ident, prep, catalog):
         if not 1<=duration<=600000 or not 0<=pause<=600000:
             raise ConflictError("Duración o pausa inválida")
         total+=duration+pause
-    if total>300000:
-        raise ConflictError("La simulación supera cinco minutos")
+    if total>min(300000, max_duracion_segundos * 1000):
+        raise ConflictError("La simulación supera el límite de duración")
     if len({int(m["orden"]) for m in moves})!=len(moves):
         raise ConflictError("Orden duplicado")
     return sorted(moves,key=lambda m:int(m["orden"]))
