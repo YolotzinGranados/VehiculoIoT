@@ -137,7 +137,7 @@ def consultar_sesion_v2(
     """Consulta sin actividad, reserva nueva ni acceso al dispositivo."""
     token = _token_from_header(authorization)
     service = GuestSessionV2(GuestSessionRepository(executor))
-    result = service.validate(session_id, token, id_vehiculo, "sol")
+    result = service.validate(session_id, token, id_vehiculo, "sol", include_permissions=True)
     _assert_guest_vehicle(db, id_vehiculo)
     response.headers["Cache-Control"] = "no-store"
     return {**result, "control_fisico_habilitado": False}
