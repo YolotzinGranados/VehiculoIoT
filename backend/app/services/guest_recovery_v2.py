@@ -30,7 +30,7 @@ def list_pending_reservations(db):
             try:
                 cur.execute(
                     "SELECT id_sesion, id_vehiculo, estado, expiracion, "
-                    "(expiracion <= CURRENT_TIMESTAMP) AS vencida "
+                    "(expiracion <= UTC_TIMESTAMP()) AS vencida "
                     "FROM auth_sesiones_invitado WHERE reserva_activa = 1 "
                     "ORDER BY expiracion"
                 )
