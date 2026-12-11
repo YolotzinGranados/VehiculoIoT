@@ -62,9 +62,11 @@ class AuthService:
         return user, self._issue(user, user_agent)
 
     def login(self, email: str, password: str, user_agent: str | None):
-        user = self.repo.get_by_email(email)
+        identifier = email.strip()
+        user = (self.repo.get_by_email(identifier) if '@' in identifier
+                else self.repo.get_by_username(identifier))
         if not user or not user["activo"] or not verify_password(password, user["password_hash"]):
-            raise UnauthorizedError("Correo o contraseña incorrectos")
+            raise UnauthorizedError("Usuario, correo o contraseña incorrectos")
         return user, self._issue(user, user_agent)
 
     def refresh(self, refresh_token: str, user_agent: str | None):
