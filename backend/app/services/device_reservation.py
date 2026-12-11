@@ -37,6 +37,10 @@ class DeviceReservation:
             )
             return self._current
 
+    def current(self):
+        with self._lock:
+            return self._current
+
     def permits(self, generation: str, vehicle_id: int) -> bool:
         with self._lock:
             r = self._current
