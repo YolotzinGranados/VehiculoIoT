@@ -36,7 +36,7 @@ def obtener_estado(id_vehiculo: IdVehiculo, servicio: EstadoService = Depends(ge
     "/movimientos",
     status_code=201,
     response_model=MovimientoEjecutadoOut,
-    dependencies=[Depends(requiere_control), Depends(requiere_vehiculo)],
+    dependencies=[Depends(requiere_vehiculo)],
     summary="Ejecutar un movimiento individual",
     description=(
         "Ejecuta un comando **existente** del catálogo del vehículo. Valida que el vehículo exista y "
@@ -54,25 +54,26 @@ async def ejecutar_movimiento(
     id_vehiculo: IdVehiculo,
     datos: MovimientoIn,
     request: Request,
+    identidad=Depends(requiere_control),
     servicio: MovimientoService = Depends(get_movimiento_service),
     manager: WebSocketManager = Depends(get_ws_manager),
 ):
-    # Un lease invitado reserva la placa y excluye los endpoints de control tradicionales.
-    if request.app.state.guest_control.is_active():
-        raise ConflictError("La placa está reservada por una sesión temporal del asistente")
-
-    # La única placa debe haber confirmado por WSS el ID que intenta controlar.
-    if not manager.listo_para_vehiculo(id_vehiculo):
-        raise ConflictError(
-            "El ESP8266 todavía no está conectado y configurado para este vehículo. "
-            "Pulsa Conectar y espera la confirmación."
-        )
-
-    # El servicio (bloqueante) corre en un hilo; si lanza una excepción, aquí no se notifica nada.
-    resultado = await run_in_threadpool(servicio.ejecutar, id_vehiculo, datos.id_comando, datos.origen)
-
-    # Llegar aquí significa que RDS ya confirmó (COMMIT). Ahora sí se notifica.
-    notificados = await manager.enviar_a_vehiculo(id_vehiculo, ev.evento(
-        ev.MOVIMIENTO, id_vehiculo, comando=resultado["comando"], codigo=resultado["codigo"],
-        id_comando=resultado["id_comando"], origen=resultado["origen"]))
-    return {**resultado, "clientes_notificados": notificados}
+    owner = getattr(identidad, "id_usuario", None)
+    async with manager.command_admission:
+        if not manager.control_autorizado(id_vehiculo, owner):
+            raise ConflictError("Conecta tu sesión de control antes de enviar órdenes")
+        if request.app.state.guest_control.is_active():
+            raise ConflictError("La placa está reservada por el asistente")
+        if request.app.state.demo_runner.tiene_activas:
+            raise ConflictError("Cancela la DEMO antes de ejecutar movimientos manuales")
+        if not manager.listo_para_vehiculo(id_vehiculo):
+            raise ConflictError("El ESP8266 no está conectado y configurado")
+        resultado = await run_in_threadpool(
+            servicio.ejecutar, id_vehiculo, datos.id_comando, datos.origen)
+        # Una desconexión durante el acceso a RDS invalida el envío físico.
+        if not manager.control_autorizado(id_vehiculo, owner) or not manager.listo_para_vehiculo(id_vehiculo):
+            raise ConflictError("La sesión cambió durante la operación; movimiento no enviado")
+        notificados = await manager.enviar_a_vehiculo(id_vehiculo, ev.evento(
+            ev.MOVIMIENTO, id_vehiculo, comando=resultado["comando"], codigo=resultado["codigo"],
+            id_comando=resultado["id_comando"], origen=resultado["origen"]))
+        return {**resultado, "clientes_notificados": notificados}
