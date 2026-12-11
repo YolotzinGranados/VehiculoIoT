@@ -12,6 +12,7 @@ import time
 
 from fastapi import APIRouter, WebSocket, WebSocketDisconnect
 from fastapi.concurrency import run_in_threadpool
+from app.services.guest_recovery_v2 import require_no_guest_reservation
 from starlette.websockets import WebSocketState
 
 from app.core.auth import principal_from_token
@@ -105,6 +106,7 @@ async def websocket_vehiculo(websocket: WebSocket, id_vehiculo: int):
         if not autorizado:
             raise ForbiddenError("No tienes autorización para este vehículo")
 
+        await run_in_threadpool(require_no_guest_reservation, app.state.db)
         if app.state.guest_control.is_active():
             raise ForbiddenError("La placa está reservada por una sesión temporal del asistente")
 
