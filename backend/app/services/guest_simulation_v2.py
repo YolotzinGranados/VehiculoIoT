@@ -36,7 +36,7 @@ class GuestSimulationV2:
             except Exception:
                 await self._close(lease)
                 raise
-            return {**status, "access_token": token, "modulo": module,
+            return {**status, "id_sesion": lease.owner, "access_token": token, "modulo": module,
                     "simulacion": True, "control_fisico_habilitado": False}
 
     def _authenticate(self, sid, token, vehicle):
