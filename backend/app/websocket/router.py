@@ -94,10 +94,7 @@ async def websocket_vehiculo(websocket: WebSocket, id_vehiculo: int):
 
         permisos = AuthRepository(app.state.db)
         if "guest" in principal.roles:
-            autorizado = await run_in_threadpool(
-                permisos.can_access_guest_vehicle,
-                id_vehiculo,
-            )
+            raise ForbiddenError("Las cuentas de invitado heredadas no pueden controlar en V2")
         else:
             autorizado = await run_in_threadpool(
                 permisos.can_access_vehicle,
@@ -111,7 +108,9 @@ async def websocket_vehiculo(websocket: WebSocket, id_vehiculo: int):
         if app.state.guest_control.is_active():
             raise ForbiddenError("La placa está reservada por una sesión temporal del asistente")
 
-        if not manager.registrar(id_vehiculo, websocket):
+        if app.state.demo_runner.tiene_activas:
+            raise ForbiddenError("Hay una DEMO en ejecución")
+        if not manager.registrar(id_vehiculo, websocket, owner=principal.id_usuario):
             raise ForbiddenError("La placa está reservada por una sesión temporal del asistente")
         registered = True
 
