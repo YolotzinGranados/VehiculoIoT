@@ -36,7 +36,7 @@ class GuestConfigurationIn(BaseModel):
     permitir_laboratorio_cv: StrictBool
     permitir_laboratorio_sensorial: StrictBool
     max_movimientos_demo: int = Field(ge=1, le=30, strict=True)
-    max_duracion_demo_segundos: int = Field(gt=0, strict=True)
+    max_duracion_demo_segundos: int = Field(ge=1, le=180, strict=True)
 
 
 @router.put("/configuracion", dependencies=[Depends(solo_admin)])
