@@ -140,3 +140,19 @@ def test_activation_missing_row_denied():
     with pytest.raises(UnauthorizedError):
         service.activate(SID, TOKEN, 1, "sol")
     repo.validate.assert_not_called()
+
+
+def test_activity_uses_sql_touch_and_does_not_extend_expiry():
+    repo, service = setup_session()
+    repo.touch.return_value = dict(repo.validate.return_value)
+    result = service.validate(SID, TOKEN, 1, "sol", touch=True)
+    assert result["segundos_restantes"] == 30
+    repo.touch.assert_called_once_with(SID, TOKEN)
+    repo.validate.assert_not_called()
+
+
+def test_activity_denied_when_sql_returns_no_valid_session():
+    repo, service = setup_session()
+    repo.touch.return_value = None
+    with pytest.raises(UnauthorizedError):
+        service.validate(SID, TOKEN, 1, "sol", touch=True)
