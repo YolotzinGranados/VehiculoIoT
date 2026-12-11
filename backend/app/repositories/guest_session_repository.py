@@ -37,8 +37,8 @@ class GuestSessionRepository:
             max_duracion_demo_segundos,
         ))
 
-    def reserve(self, vehicle_id: int):
-        session_id = str(uuid.uuid4())
+    def reserve(self, vehicle_id: int, *, session_id=None):
+        session_id = str(uuid.UUID(session_id)) if session_id is not None else str(uuid.uuid4())
         token = secrets.token_urlsafe(48)
         row = self._decode(self._sp.call_one(
             "sp_crear_sesion_invitado",
