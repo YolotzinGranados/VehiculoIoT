@@ -7,7 +7,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from pydantic import ValidationError
 
-from app.core.config import BASE_DIR, FRONTEND_ALLOWED_ORIGINS, get_settings
+from app.core.config import BASE_DIR, FRONTEND_ALLOWED_ORIGINS, get_settings, require_database_v2
 from app.core.database import Database
 from app.core.dependencies import get_db
 from app.core.exceptions import AppError
@@ -35,6 +35,7 @@ async def lifespan(app: FastAPI):
             f"(copia .env.example y complétalo):\n{exc}"
         ) from exc
 
+    require_database_v2(settings)
     if not settings.db_user or not settings.db_password.get_secret_value():
         logger.warning("DB_USER o DB_PASSWORD están vacíos en .env: la conexión a RDS fallará")
     db = Database(settings)
