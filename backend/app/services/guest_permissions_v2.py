@@ -35,5 +35,5 @@ def require_snapshot(session, module):
             permissions = json.loads(permissions)
         except (ValueError, TypeError):
             permissions = None
-    if not isinstance(permissions, dict) or not _enabled(permissions.get(field)):
+    if not isinstance(permissions, dict) or not _enabled(permissions.get(module)):
         raise ForbiddenError("La sesión no autoriza este módulo")
