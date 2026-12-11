@@ -143,6 +143,21 @@ def consultar_sesion_v2(
     return {**result, "control_fisico_habilitado": False}
 
 
+@router.post("/invitado/v2/vehiculos/{id_vehiculo}/actividad")
+def actualizar_actividad_v2(
+    id_vehiculo: int, request: Request, response: Response,
+    session_id: str = Header(alias="X-Guest-Session"),
+    authorization: str | None = Header(default=None, alias="Authorization"),
+    db=Depends(get_db),
+):
+    token = _token_from_header(authorization)
+    _assert_guest_vehicle(db, id_vehiculo)
+    result = request.app.state.guest_sessions_v2.validate(
+        session_id, token, id_vehiculo, "sol", include_permissions=True, touch=True)
+    response.headers["Cache-Control"] = "no-store"
+    return {**result, "control_fisico_habilitado": False}
+
+
 @router.delete("/invitado/sesion-control")
 def cerrar_sesion_control(
     request: Request,
