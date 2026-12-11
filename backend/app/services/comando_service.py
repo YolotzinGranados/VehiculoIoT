@@ -46,6 +46,9 @@ class ComandoService:
         with self._db.connection() as conn:
             self._vehiculos.obtener_existente(id_vehiculo, conn)
             catalogo = self._comandos.listar_por_vehiculo(id_vehiculo, conn)
+        for comando in catalogo:
+            if comando["nombre"] == datos.nombre and comando["codigo"] == datos.codigo:
+                return comando  # asignación ya existente: operación idempotente
         self._verificar_duplicados(catalogo, datos.nombre, datos.codigo)
         id_comando = self._comandos.crear(id_vehiculo, datos.nombre, datos.codigo, datos.descripcion)
         return self.obtener_de_vehiculo(id_vehiculo, id_comando)
@@ -56,10 +59,9 @@ class ComandoService:
             actual = self.obtener_de_vehiculo(id_vehiculo, id_comando, conn)
             catalogo = self._comandos.listar_por_vehiculo(id_vehiculo, conn)
         nuevo = {**actual, **datos.model_dump(exclude_unset=True)}
-        self._verificar_duplicados(catalogo, nuevo["nombre"], nuevo["codigo"], excluir=id_comando)
-        self._comandos.actualizar(id_comando, nuevo["nombre"], nuevo["codigo"],
-                                  nuevo["descripcion"], bool(nuevo["activo"]))
-        return self.obtener_de_vehiculo(id_vehiculo, id_comando)
+        if any(nuevo[k] != actual[k] for k in ("nombre", "codigo", "descripcion", "activo")):
+            raise ConflictError("El catálogo compartido no admite edición por vehículo todavía")
+        return actual
 
     def eliminar(self, id_vehiculo: int, id_comando: int) -> None:
         with self._db.connection() as conn:
@@ -71,4 +73,4 @@ class ComandoService:
                         raise ConflictError(
                             f"El comando está en uso en la demo '{demo['nombre']}'; "
                             "quítalo de la demo antes de eliminarlo")
-        self._comandos.eliminar(id_comando)
+        raise ConflictError("La baja de asignaciones requiere preservar el historial y las DEMOS")
