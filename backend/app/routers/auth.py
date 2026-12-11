@@ -11,7 +11,7 @@ from app.core.auth import (
     require_roles,
     Principal,
 )
-from app.core.exceptions import BadRequestError, UnauthorizedError
+from app.core.exceptions import BadRequestError, UnauthorizedError, ForbiddenError
 from app.models.auth import (
     GuestRegisterIn,
     LoginIn,
@@ -146,19 +146,7 @@ def registro_invitado(
     response: Response,
     service: AuthService = Depends(_service),
 ):
-    user, tokens = service.register_guest(
-        datos,
-        request.headers.get("user-agent"),
-    )
-
-    _set_auth_cookies(response, tokens)
-
-    return AuthResultOut(
-        usuario=_user_out(user),
-        access_token=tokens["access_token"],
-        expires_in=tokens["expires_in"],
-        csrf_token=tokens["csrf_token"],
-    )
+    raise ForbiddenError("El registro de invitados con cuenta está deshabilitado en V2")
 
 
 @router.post(
