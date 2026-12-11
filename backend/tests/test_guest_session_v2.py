@@ -1,6 +1,6 @@
 from unittest.mock import Mock
 import pytest
-from app.core.exceptions import ForbiddenError, UnauthorizedError
+from app.core.exceptions import ForbiddenError, UnauthorizedError, ServiceUnavailableError
 from app.services.guest_session_v2 import GuestSessionV2
 
 SID = "f5ad8dbc-e6bc-4e6c-81a3-8f90c83406b2"
@@ -78,3 +78,33 @@ def test_reserve_matches_verified_mysql_contract():
     assert result["access_token"] == TOKEN
     assert result["expiracion"] == "2026-12-10 12:15:00"
     repo.reserve.assert_called_once_with(1)
+
+
+def test_effective_permissions_and_reduced_demo_limits():
+    repo, service = setup_session()
+    repo.validate.return_value["permisos"] = {
+        "sol": 1, "control": 0, "demos": 1,
+        "max_movimientos_demo": 10, "max_duracion_demo_segundos": 60,
+        "unexpected": "private"
+    }
+    result = service.validate(SID, TOKEN, 1, "sol", include_permissions=True)
+    assert result["permisos"] == {
+        "sol": True, "control": False, "demos": True,
+        "gemelo_digital": False, "laboratorio_cv": False,
+        "laboratorio_sensorial": False,
+        "max_movimientos_demo": 10, "max_duracion_demo_segundos": 60
+    }
+    assert "token_hash" not in result
+
+
+def test_missing_effective_demo_limits_fail_closed():
+    repo, service = setup_session()
+    with pytest.raises(ServiceUnavailableError):
+        service.validate(SID, TOKEN, 1, "sol", include_permissions=True)
+
+
+def test_empty_validation_result_is_denied():
+    repo, service = setup_session()
+    repo.validate.return_value = None
+    with pytest.raises(UnauthorizedError):
+        service.validate(SID, TOKEN, 1, "sol")
