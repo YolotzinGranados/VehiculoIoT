@@ -8,7 +8,7 @@ class GuestSessionV2:
     def __init__(self, repository):
         self.repo = repository
 
-    def validate(self, session_id, token, vehicle_id, module, *, include_permissions=False):
+    def validate(self, session_id, token, vehicle_id, module, *, include_permissions=False, touch=False):
         try:
             session_id = str(UUID(session_id))
         except (TypeError, ValueError, AttributeError) as exc:
@@ -16,7 +16,7 @@ class GuestSessionV2:
         if not isinstance(token, str) or not 32 <= len(token) <= 128:
             raise UnauthorizedError("Credencial inválida")
         require_configuration(self.repo.configuration(), module)
-        row = self.repo.validate(session_id, token)
+        row = (self.repo.touch(session_id, token) if touch else self.repo.validate(session_id, token))
         if (not isinstance(row, dict) or row.get("id_sesion") != session_id
                 or row.get("id_vehiculo") != vehicle_id
                 or row.get("estado") != "activa"
@@ -38,9 +38,9 @@ class GuestSessionV2:
                 (type(source.get(key)) is int and source[key] == 1)
                 for key in MODULE_FIELDS
             }
-            for key in ("max_movimientos_demo", "max_duracion_demo_segundos"):
+            for key, maximum in (("max_movimientos_demo", 30), ("max_duracion_demo_segundos", 180)):
                 value = source.get(key)
-                if type(value) is not int or value <= 0:
+                if type(value) is not int or not 1 <= value <= maximum:
                     raise ServiceUnavailableError("Límites efectivos de DEMO inválidos")
                 permissions[key] = value
             result["permisos"] = permissions
