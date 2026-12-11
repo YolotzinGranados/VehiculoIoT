@@ -24,6 +24,8 @@ from app.services.device_reservation import DeviceReservation
 from app.services.guest_session_v2 import GuestSessionV2
 from app.services.guest_admission_v2 import GuestAdmissionV2
 from app.services.guest_close_v2 import GuestCloseV2
+from app.services.guest_simulation_v2 import GuestSimulationV2
+from app.routers import guest_access_v2
 from app.services.guest_command_gate import GuestCommandGate
 from app.websocket import router as websocket_router
 from app.websocket.websocket_manager import WebSocketManager
@@ -61,7 +63,13 @@ async def lifespan(app: FastAPI):
     app.state.guest_sessions_v2 = GuestSessionV2(guest_repository)
     app.state.guest_admission_v2 = GuestAdmissionV2(app.state.guest_sessions_v2, guest_reservation)
     app.state.guest_close_v2 = GuestCloseV2(guest_repository, guest_reservation)
-    expiry = GuestExpiryV2(guest_repository)
+    app.state.guest_simulation_v2 = None
+    if settings.guest_v2_simulation:
+        app.state.guest_simulation_v2 = GuestSimulationV2(
+            db, guest_repository, app.state.guest_admission_v2,
+            app.state.guest_sessions_v2, guest_reservation, app.state.guest_close_v2)
+    expiry = GuestExpiryV2(guest_repository, on_pending=(
+        app.state.guest_simulation_v2.reconcile if app.state.guest_simulation_v2 else None))
     app.state.guest_expiry_v2 = expiry
     expiry_task = asyncio.create_task(expiry.run())
     try:
@@ -106,6 +114,7 @@ app = FastAPI(
 app.include_router(auth.router)
 app.include_router(admin.router)
 app.include_router(guest_config_v2.router)
+app.include_router(guest_access_v2.router)
 app.include_router(invitado.router)
 app.include_router(voice_assistant.router)
 app.include_router(vehiculos.router)
