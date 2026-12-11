@@ -14,7 +14,7 @@ from app.core.exceptions import AppError
 from app.core.stored_procedures import StoredProcedureExecutor
 from app.models.common import ErrorValidacionResponse
 from app.routers import admin, auth, comandos, demos, estado, historial, invitado, vehiculos
-from app.routers import voice_assistant
+from app.routers import voice_assistant, guest_config_v2
 from app.services.demo_runner import DemoRunner
 from app.services.guest_control import GuestControlLease
 from app.services.guest_command_gate import GuestCommandGate
@@ -80,6 +80,7 @@ app = FastAPI(
 
 app.include_router(auth.router)
 app.include_router(admin.router)
+app.include_router(guest_config_v2.router)
 app.include_router(invitado.router)
 app.include_router(voice_assistant.router)
 app.include_router(vehiculos.router)
