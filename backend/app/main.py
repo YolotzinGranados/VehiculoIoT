@@ -20,6 +20,10 @@ from app.services.demo_runner import DemoRunner
 from app.services.guest_control import GuestControlLease
 from app.repositories.guest_session_repository import GuestSessionRepository
 from app.services.guest_expiry_v2 import GuestExpiryV2
+from app.services.device_reservation import DeviceReservation
+from app.services.guest_session_v2 import GuestSessionV2
+from app.services.guest_admission_v2 import GuestAdmissionV2
+from app.services.guest_close_v2 import GuestCloseV2
 from app.services.guest_command_gate import GuestCommandGate
 from app.websocket import router as websocket_router
 from app.websocket.websocket_manager import WebSocketManager
@@ -51,7 +55,13 @@ async def lifespan(app: FastAPI):
     app.state.guest_control = GuestControlLease(secret, settings.guest_control_ttl_seconds)
     app.state.guest_command_gate = GuestCommandGate()
     app.state.demo_runner = DemoRunner(db, sp, manager)
-    expiry = GuestExpiryV2(GuestSessionRepository(sp))
+    guest_repository = GuestSessionRepository(sp)
+    guest_reservation = DeviceReservation()
+    app.state.guest_reservation_v2 = guest_reservation
+    app.state.guest_sessions_v2 = GuestSessionV2(guest_repository)
+    app.state.guest_admission_v2 = GuestAdmissionV2(app.state.guest_sessions_v2, guest_reservation)
+    app.state.guest_close_v2 = GuestCloseV2(guest_repository, guest_reservation)
+    expiry = GuestExpiryV2(guest_repository)
     app.state.guest_expiry_v2 = expiry
     expiry_task = asyncio.create_task(expiry.run())
     try:
