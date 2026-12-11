@@ -1,0 +1,60 @@
+from unittest.mock import Mock
+import pytest
+from app.core.exceptions import ForbiddenError, UnauthorizedError
+from app.services.guest_session_v2 import GuestSessionV2
+
+SID = "f5ad8dbc-e6bc-4e6c-81a3-8f90c83406b2"
+TOKEN = "a" * 64
+
+
+def setup_session():
+    repo = Mock()
+    repo.configuration.return_value = {"habilitado": 1, "permitir_sol": 1}
+    repo.validate.return_value = {
+        "id_sesion": SID, "id_vehiculo": 1, "estado": "activa",
+        "segundos_restantes": 30, "permisos": {"sol": True},
+        "token_hash": "private"
+    }
+    return repo, GuestSessionV2(repo)
+
+
+def test_valid_session_does_not_expose_token_hash():
+    repo, service = setup_session()
+    result = service.validate(SID, TOKEN, 1, "sol")
+    assert result == {"id_sesion": SID, "id_vehiculo": 1, "estado": "activa", "segundos_restantes": 30}
+    repo.validate.assert_called_once_with(SID, TOKEN)
+
+
+@pytest.mark.parametrize("changes", [
+    {"estado": "reservada"}, {"segundos_restantes": 0},
+    {"segundos_restantes": -1}, {"segundos_restantes": True},
+    {"id_vehiculo": 2}, {"id_sesion": "other"},
+])
+def test_invalid_session_denied(changes):
+    repo, service = setup_session()
+    repo.validate.return_value.update(changes)
+    with pytest.raises(UnauthorizedError):
+        service.validate(SID, TOKEN, 1, "sol")
+
+
+def test_revoked_global_permission_denied_before_query():
+    repo, service = setup_session()
+    repo.configuration.return_value["permitir_sol"] = 0
+    with pytest.raises(ForbiddenError):
+        service.validate(SID, TOKEN, 1, "sol")
+    repo.validate.assert_not_called()
+
+
+def test_missing_snapshot_permission_denied():
+    repo, service = setup_session()
+    repo.validate.return_value["permisos"] = {}
+    with pytest.raises(ForbiddenError):
+        service.validate(SID, TOKEN, 1, "sol")
+
+
+@pytest.mark.parametrize("sid,token", [("bad", TOKEN), (SID, "short")])
+def test_invalid_credentials_denied_before_database(sid, token):
+    repo, service = setup_session()
+    with pytest.raises(UnauthorizedError):
+        service.validate(sid, token, 1, "sol")
+    repo.configuration.assert_not_called()
