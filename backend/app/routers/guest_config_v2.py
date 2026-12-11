@@ -1,11 +1,13 @@
 """Configuración V2 de invitados: consulta administrativa sin secretos."""
 from fastapi import APIRouter, Depends
 from app.core.dependencies import get_executor
-from app.core.security import requiere_admin
-from app.core.exceptions import ServiceUnavailableError
+from app.core.auth import require_roles
+from pydantic import BaseModel, ConfigDict, StrictBool, Field
+from app.core.exceptions import ServiceUnavailableError, ConflictError
 from app.repositories.guest_session_repository import GuestSessionRepository
 
 router = APIRouter(prefix="/admin/invitados", tags=["Administración"])
+solo_admin = require_roles("admin")
 
 FIELDS = (
     "habilitado", "duracion_minutos", "permitir_control", "permitir_sol",
@@ -14,9 +16,33 @@ FIELDS = (
     "max_duracion_demo_segundos",
 )
 
-@router.get("/configuracion", dependencies=[Depends(requiere_admin)])
+@router.get("/configuracion", dependencies=[Depends(solo_admin)])
 def configuration(executor=Depends(get_executor)):
     row = GuestSessionRepository(executor).configuration()
     if not row or any(field not in row for field in FIELDS):
         raise ServiceUnavailableError("Configuración de invitados V2 no disponible")
     return {field: row[field] for field in FIELDS}
+
+
+class GuestConfigurationIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    habilitado: StrictBool
+    duracion_minutos: int = Field(gt=0, strict=True)
+    permitir_control: StrictBool
+    permitir_sol: StrictBool
+    permitir_demos: StrictBool
+    permitir_gemelo_digital: StrictBool
+    permitir_laboratorio_cv: StrictBool
+    permitir_laboratorio_sensorial: StrictBool
+    max_movimientos_demo: int = Field(gt=0, strict=True)
+    max_duracion_demo_segundos: int = Field(gt=0, strict=True)
+
+
+@router.put("/configuracion", dependencies=[Depends(solo_admin)])
+def update_configuration(data: GuestConfigurationIn, executor=Depends(get_executor)):
+    # Deliberately prevent enabling guest sessions until all command paths
+    # enforce the durable lease and closure policy.
+    if data.habilitado:
+        raise ConflictError("El acceso de invitados aún no está disponible en V2")
+    GuestSessionRepository(executor).update_configuration(**data.model_dump())
+    return configuration(executor)
