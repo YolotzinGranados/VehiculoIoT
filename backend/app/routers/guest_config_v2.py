@@ -3,6 +3,7 @@ from fastapi import APIRouter, Depends, Request, Response
 from app.core.dependencies import get_executor, get_db
 from app.services.guest_recovery_v2 import list_pending_reservations
 from app.core.auth import require_roles
+from app.core.config import get_settings
 from pydantic import BaseModel, ConfigDict, StrictBool, Field
 from app.core.exceptions import ServiceUnavailableError, ConflictError
 from app.repositories.guest_session_repository import GuestSessionRepository
@@ -43,7 +44,7 @@ class GuestConfigurationIn(BaseModel):
 def update_configuration(data: GuestConfigurationIn, executor=Depends(get_executor)):
     # Deliberately prevent enabling guest sessions until all command paths
     # enforce the durable lease and closure policy.
-    if data.habilitado:
+    if data.habilitado and not get_settings().guest_v2_simulation:
         raise ConflictError("El acceso de invitados aún no está disponible en V2")
     GuestSessionRepository(executor).update_configuration(**data.model_dump())
     return configuration(executor)
