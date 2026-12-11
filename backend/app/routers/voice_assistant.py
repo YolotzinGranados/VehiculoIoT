@@ -121,18 +121,8 @@ async def crear_sesion_control(
     db=Depends(get_db),
     runner=Depends(get_demo_runner),
 ):
-    await run_in_threadpool(_assert_guest_vehicle, db, datos.id_vehiculo)
-    if runner.tiene_activas:
-        raise ConflictError("Hay una DEMO en ejecución; espera a que termine antes de reservar la placa para el asistente.")
-    manager = request.app.state.ws_manager
-    lease = request.app.state.guest_control
-    if not manager.reservar_control_invitado(lease.ttl_seconds):
-        raise ConflictError("Hay otra sesión conectada a la placa. Cierra ese control antes de iniciar el asistente.")
-    try:
-        return lease.issue(datos.id_vehiculo)
-    except Exception:
-        manager.liberar_control_invitado()
-        raise
+    # La ruta se conserva para clientes existentes, sin emitir leases heredados.
+    raise ServiceUnavailableError("Sesiones SOL V2 pendientes de integración segura")
 
 
 @router.delete("/invitado/sesion-control")
