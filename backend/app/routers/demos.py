@@ -2,6 +2,7 @@ from typing import List
 
 from fastapi import APIRouter, Depends, Request
 from fastapi.concurrency import run_in_threadpool
+from app.services.guest_recovery_v2 import require_no_guest_reservation
 
 from app.core.dependencies import get_db, get_demo_runner, get_demo_service, get_ws_manager
 from app.core.exceptions import ConflictError, ForbiddenError
@@ -194,6 +195,7 @@ async def iniciar_demo(
         )
     preparacion = await run_in_threadpool(servicio.preparar_ejecucion, id_vehiculo, id_demo)
     async with manager.command_admission:
+        await run_in_threadpool(require_no_guest_reservation, request.app.state.db)
         if not manager.control_autorizado(id_vehiculo, getattr(control, "id_usuario", None)):
             raise ConflictError("Conecta tu sesión de control antes de iniciar una DEMO")
         if request.app.state.guest_control.is_active() or not manager.listo_para_vehiculo(id_vehiculo):
