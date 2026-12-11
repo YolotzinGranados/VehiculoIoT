@@ -92,43 +92,5 @@ async def iniciar_demo_invitado(
     runner: DemoRunner = Depends(get_demo_runner),
     manager=Depends(get_ws_manager),
 ):
-    if id_vehiculo <= 0 or id_demo <= 0:
-        raise ConflictError("Identificadores de vehículo y DEMO inválidos")
-    if request.app.state.guest_control.is_active():
-        raise ConflictError("La placa está reservada por una sesión temporal del asistente")
-
-    if not AuthRepository(db).can_access_guest_vehicle(id_vehiculo):
-        raise ForbiddenError("Este vehículo no está habilitado para exhibición")
-
-    if not manager.listo_para_vehiculo(id_vehiculo):
-        raise ConflictError(
-            "El ESP8266 todavía no está conectado y confirmado para este vehículo. "
-            "Conecta la placa y espera el evento de confirmación antes de iniciar la DEMO."
-        )
-
-    preparacion = await run_in_threadpool(
-        servicio.preparar_ejecucion, id_vehiculo, id_demo
-    )
-    # Revalidar tras la consulta asíncrona evita iniciar una DEMO sobre una placa reservada.
-    if request.app.state.guest_control.is_active():
-        raise ConflictError("La placa fue reservada por una sesión temporal del asistente")
-    movimientos = preparacion["movimientos"]
-    if len(movimientos) > 30:
-        raise ConflictError("La DEMO de invitado supera el máximo de 30 movimientos")
-
-    duracion_total = sum(
-        int(m.get("duracion_ms") or 0) + int(m.get("pausa_ms") or 0)
-        for m in movimientos
-    )
-    if duracion_total > 180000:
-        raise ConflictError("La DEMO de invitado supera los 180 segundos permitidos")
-
-    ejecucion = runner.iniciar(id_vehiculo, preparacion)
-    return {
-        "mensaje": "DEMO temporal aceptada",
-        "id_vehiculo": id_vehiculo,
-        "id_demo": ejecucion.id_demo,
-        "demo": ejecucion.nombre,
-        "total_movimientos": ejecucion.total,
-        "websocket": f"/ws/vehiculos/{id_vehiculo}",
-    }
+    # Legacy guest JWTs must not bypass the V2 durable reservation lifecycle.
+    raise ForbiddenError("La ejecución de DEMOs con cuentas de invitado heredadas está deshabilitada en V2")
