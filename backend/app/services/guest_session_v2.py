@@ -46,10 +46,12 @@ class GuestSessionV2:
             result["permisos"] = permissions
         return result
 
-    def reserve(self, vehicle_id, module):
+    def reserve(self, vehicle_id, module, *, session_id=None):
         """Internal operation; caller must first acquire exclusive device ownership."""
         require_configuration(self.repo.configuration(), module)
-        row, token = self.repo.reserve(vehicle_id)
+        expected_id = str(UUID(session_id)) if session_id is not None else None
+        row, token = (self.repo.reserve(vehicle_id, session_id=expected_id)
+                      if expected_id is not None else self.repo.reserve(vehicle_id))
         if (not isinstance(row, dict) or row.get("id_vehiculo") != vehicle_id
                 or row.get("estado") != "reservada" or not row.get("expiracion")):
             raise ServiceUnavailableError("Respuesta de reserva no válida; requiere reconciliación")
@@ -57,6 +59,8 @@ class GuestSessionV2:
             session_id = str(UUID(row["id_sesion"]))
         except (KeyError, TypeError, ValueError, AttributeError) as exc:
             raise ServiceUnavailableError("Identificador de reserva no válido") from exc
+        if expected_id is not None and session_id != expected_id:
+            raise ServiceUnavailableError("La reserva devuelta no coincide con la solicitada")
         require_snapshot(row, module)
         return {"id_sesion": session_id, "id_vehiculo": vehicle_id,
                 "estado": "reservada", "expiracion": row["expiracion"],
