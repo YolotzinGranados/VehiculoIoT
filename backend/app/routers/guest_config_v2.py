@@ -1,6 +1,7 @@
 """Configuración V2 de invitados: consulta administrativa sin secretos."""
-from fastapi import APIRouter, Depends
-from app.core.dependencies import get_executor
+from fastapi import APIRouter, Depends, Response
+from app.core.dependencies import get_executor, get_db
+from app.services.guest_recovery_v2 import list_pending_reservations
 from app.core.auth import require_roles
 from pydantic import BaseModel, ConfigDict, StrictBool, Field
 from app.core.exceptions import ServiceUnavailableError, ConflictError
@@ -46,3 +47,10 @@ def update_configuration(data: GuestConfigurationIn, executor=Depends(get_execut
         raise ConflictError("El acceso de invitados aún no está disponible en V2")
     GuestSessionRepository(executor).update_configuration(**data.model_dump())
     return configuration(executor)
+
+
+@router.get("/reservas-pendientes", dependencies=[Depends(solo_admin)])
+def pending_reservations(response: Response, db=Depends(get_db)):
+    response.headers["Cache-Control"] = "no-store"
+    rows = list_pending_reservations(db)
+    return {"bloqueado": bool(rows), "reservas": rows}
