@@ -1,3 +1,4 @@
+import asyncio
 import logging
 from contextlib import asynccontextmanager
 
@@ -17,6 +18,8 @@ from app.routers import admin, auth, comandos, demos, estado, historial, invitad
 from app.routers import voice_assistant, guest_config_v2
 from app.services.demo_runner import DemoRunner
 from app.services.guest_control import GuestControlLease
+from app.repositories.guest_session_repository import GuestSessionRepository
+from app.services.guest_expiry_v2 import GuestExpiryV2
 from app.services.guest_command_gate import GuestCommandGate
 from app.websocket import router as websocket_router
 from app.websocket.websocket_manager import WebSocketManager
@@ -48,9 +51,20 @@ async def lifespan(app: FastAPI):
     app.state.guest_control = GuestControlLease(secret, settings.guest_control_ttl_seconds)
     app.state.guest_command_gate = GuestCommandGate()
     app.state.demo_runner = DemoRunner(db, sp, manager)
-    yield
-    await app.state.demo_runner.apagar()
-    db.close()
+    expiry = GuestExpiryV2(GuestSessionRepository(sp))
+    app.state.guest_expiry_v2 = expiry
+    expiry_task = asyncio.create_task(expiry.run())
+    try:
+        yield
+    finally:
+        expiry.stop()
+        try:
+            await expiry_task
+        finally:
+            try:
+                await app.state.demo_runner.apagar()
+            finally:
+                db.close()
 
 
 app = FastAPI(
