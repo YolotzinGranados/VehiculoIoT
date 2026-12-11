@@ -1,8 +1,11 @@
 from app.repositories.base import BaseRepository
+from app.core.exceptions import ConflictError
 
 
 class ComandoRepository(BaseRepository):
     def crear(self, id_vehiculo, nombre, codigo, descripcion, conn=None) -> int:
+        if conn is not None:
+            raise ConflictError("La creación de comandos requiere una transacción independiente")
         fila = self._sp.call_one(
             "sp_crear_comando", (id_vehiculo, nombre, codigo, descripcion), conn)
         return fila["id_comando"]
