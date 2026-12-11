@@ -30,9 +30,10 @@ class GuestCloseV2:
             result = await asyncio.to_thread(
                 self.repo.confirm_safe_close, session_id, "cancelada")
             if (not isinstance(result, dict) or result.get("id_sesion") != session_id
-                    or result.get("estado") != "cancelada"
+                    or result.get("id_vehiculo") != lease.vehicle_id
+                    or result.get("estado") not in ("cancelada", "expirada")
                     or result.get("reserva_activa") not in (0, False)):
                 raise ServiceUnavailableError("Cierre RDS no confirmado; reserva retenida")
             if not self.reservation.confirm_close(lease.generation):
                 raise ConflictError("La reserva cambió durante el cierre")
-            return {"id_sesion": session_id, "estado": "cancelada"}
+            return {"id_sesion": session_id, "estado": result["estado"]}
