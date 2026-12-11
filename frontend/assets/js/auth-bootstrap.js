@@ -67,11 +67,95 @@ function renderLogin(message = '') {
         <input id="login-password" type="password" autocomplete="current-password" required>
         <button type="submit" class="auth-primary">Iniciar sesión</button>
       </form>
-      <button id="guest-access" class="auth-secondary" type="button" disabled>Acceso temporal de invitado (próximamente)</button>
+      <button id="guest-access" class="auth-secondary" type="button" disabled>Acceso temporal de invitado</button>
       <p id="auth-message" role="status" aria-live="polite">${escapeHTML(message)}</p>
     </section>`;
 
   document.getElementById('login-form')?.addEventListener('submit', login);
+  prepareGuestLogin();
+}
+
+async function guestRequest(path, options = {}) {
+  const response = await fetch(`${APP_CONFIG.API_BASE_URL}/invitado/v2${path}`, {
+    method: options.method || 'GET', credentials: 'omit', cache: 'no-store',
+    headers: { Accept: 'application/json', ...(options.token ? { Authorization: `Bearer ${options.token}` } : {}),
+      ...(options.body ? { 'Content-Type': 'application/json' } : {}) },
+    body: options.body ? JSON.stringify(options.body) : undefined,
+  });
+  const data = await response.json().catch(() => ({}));
+  if (!response.ok) throw new Error(data?.error?.mensaje || `Error HTTP ${response.status}`);
+  return data;
+}
+
+async function prepareGuestLogin() {
+  const button = document.getElementById('guest-access');
+  if (!button) return;
+  try {
+    const info = await guestRequest('/disponibilidad');
+    if (!button.isConnected || !info.simulacion || !info.habilitado || !info.modulos?.length) return;
+    button.disabled = false;
+    button.textContent = 'Entrar como invitado (simulación)';
+    button.addEventListener('click', async () => {
+      button.disabled = true;
+      const loginForm = document.getElementById('login-form');
+      loginForm?.querySelectorAll('input, button').forEach(node => { node.disabled = true; });
+      try {
+        const module = info.modulos.includes('control') ? 'control' : info.modulos[0];
+        const session = await guestRequest('/sesiones', { method: 'POST', body: { modulo: module } });
+        if (button.isConnected) showGuestSession(session);
+        else await guestRequest('/sesiones/' + encodeURIComponent(session.id_sesion), { method: 'DELETE', token: session.access_token });
+      } catch (error) {
+        const feedback = document.getElementById('auth-message');
+        if (feedback) feedback.textContent = error.message;
+        button.disabled = false;
+        loginForm?.querySelectorAll('input, button').forEach(node => { node.disabled = false; });
+      }
+    });
+  } catch { /* Old API or offline: keep disabled. */ }
+}
+
+function showGuestSession(session) {
+  const sid = encodeURIComponent(session.id_sesion);
+  const token = session.access_token;
+  authRoot.innerHTML = `<section class="auth-card"><h2>Sesión temporal</h2>
+    <p>Modo de prueba: sin conexión física al ESP8266.</p>
+    <p id="guest-v2-time" role="timer"></p><p id="guest-v2-status" role="status">Conectando…</p>
+    <h3>Permisos vigentes</h3><div id="guest-v2-modules"></div>
+    <button id="guest-v2-close" type="button" class="auth-secondary">Finalizar sesión</button></section>`;
+  const time = document.getElementById('guest-v2-time');
+  const status = document.getElementById('guest-v2-status');
+  const modules = document.getElementById('guest-v2-modules');
+  let deadline = performance.now() + Number(session.segundos_restantes) * 1000;
+  let ended = false, timer, heartbeat, socket;
+  function refresh(data) {
+    if (data.simulacion !== true || data.control_fisico_habilitado !== false) return;
+    deadline = performance.now() + Number(data.segundos_restantes) * 1000;
+    modules.textContent = Object.keys(data.permisos || {}).filter(key => data.permisos[key] === true).join(' · ') || 'Sin permisos';
+  }
+  async function finish(message) {
+    if (ended) return;
+    ended = true; clearInterval(timer); clearInterval(heartbeat); socket?.close();
+    try { await guestRequest('/sesiones/' + sid, { method: 'DELETE', token }); }
+    catch { message += ' No se confirmó el cierre en RDS; consulta al administrador.'; }
+    renderLogin(message);
+  }
+  refresh(session);
+  timer = setInterval(() => {
+    const seconds = Math.max(0, Math.ceil((deadline - performance.now()) / 1000));
+    time.textContent = `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')} restantes`;
+    if (seconds === 0) void finish('La sesión terminó.');
+  }, 250);
+  document.getElementById('guest-v2-close').addEventListener('click', () => finish('Sesión finalizada.'));
+  try {
+    const url = new URL(APP_CONFIG.API_BASE_URL);
+    url.protocol = url.protocol === 'https:' ? 'wss:' : 'ws:';
+    url.pathname = url.pathname.replace(/\/$/, '') + '/invitado/v2/ws/sesiones/' + sid;
+    socket = new WebSocket(url, ['bearer', token]);
+    socket.onopen = () => { status.textContent = 'Sesión conectada'; heartbeat = setInterval(() => { if (socket.readyState === WebSocket.OPEN) socket.send('ping'); }, 5000); };
+    socket.onmessage = event => { try { const data = JSON.parse(event.data); if (data.tipo === 'sesion') refresh(data); } catch { void finish('Respuesta inválida del servidor.'); } };
+    socket.onclose = () => { if (!ended) void finish('Conexión de sesión terminada.'); };
+    socket.onerror = () => { if (!ended) void finish('No se pudo conectar la sesión.'); };
+  } catch { void finish('No se pudo conectar la sesión.'); }
 }
 
 async function postAuth(path, body = {}) {
@@ -389,7 +473,7 @@ const guestPermissionFields = [
 async function renderGuestSettings() {
   adminShell('Gestión de invitados', 'invitados', `
     <div class="admin-section-heading"><div><h2>Acceso temporal sin cuenta</h2>
-    <p>Configura permisos y límites. La activación permanece bloqueada durante la integración V2.</p></div></div>
+    <p>Configura permisos y límites. La activación está limitada al modo de simulación.</p></div></div>
     <section id="guest-settings-data" class="admin-data-panel" aria-live="polite">Consultando configuración…</section>
     <section id="guest-reservations-data" class="admin-data-panel" aria-live="polite">Consultando reservas…</section>
     <section id="guest-supervision-data" class="admin-data-panel" aria-live="polite">Consultando supervisor…</section>`);
@@ -405,12 +489,13 @@ async function renderGuestSettings() {
   const enabled = value => value === true || value === 1;
   try {
     const config = await apiFetch('/admin/invitados/configuracion');
+    const mode = await guestRequest('/disponibilidad').catch(() => ({ simulacion: false }));
     if (!target.isConnected) return;
     target.innerHTML = `
       <form id="guest-settings-form" class="admin-form">
         <h3>Configuración de acceso</h3>
         <p>Acceso global: <strong>${enabled(config.habilitado) ? 'Habilitado en RDS (requiere revisión)' : 'Deshabilitado'}</strong></p>
-        <label><input type="checkbox" disabled> Habilitar nuevas sesiones (pendiente de integración)</label>
+        <label><input type="checkbox" name="habilitado" ${mode.simulacion ? (enabled(config.habilitado) ? 'checked' : '') : 'disabled'}> Habilitar sesiones de simulación</label>
         <div class="admin-form-grid">
           <label>Duración en minutos<input name="duracion_minutos" type="number" min="1" max="30" step="1" required value="${escapeHTML(config.duracion_minutos)}"></label>
           <label>Máximo de movimientos por DEMO<input name="max_movimientos_demo" type="number" min="1" max="30" step="1" required value="${escapeHTML(config.max_movimientos_demo)}"></label>
@@ -418,7 +503,7 @@ async function renderGuestSettings() {
         </div>
         <h3>Módulos permitidos</h3>
         ${guestPermissionFields.map(([key, label]) => `<label><input type="checkbox" name="${key}" ${enabled(config[key]) ? 'checked' : ''}> ${label}</label>`).join('')}
-        <p>Guardar mantendrá el acceso global deshabilitado.</p>
+        <p>La activación solo está disponible en una instancia aislada sin hardware.</p>
         <button class="admin-action" type="submit">Guardar configuración</button>
         <p id="guest-settings-feedback" role="status"></p>
       </form>`;
@@ -427,7 +512,7 @@ async function renderGuestSettings() {
       event.preventDefault();
       const button = form.querySelector('[type="submit"]');
       const feedback = form.querySelector('#guest-settings-feedback');
-      const body = { habilitado: false };
+      const body = { habilitado: mode.simulacion === true && form.elements.namedItem('habilitado').checked };
       for (const [key] of guestPermissionFields) body[key] = form.elements.namedItem(key).checked;
       for (const key of ['duracion_minutos', 'max_movimientos_demo', 'max_duracion_demo_segundos']) {
         const value = Number(form.elements.namedItem(key).value);
