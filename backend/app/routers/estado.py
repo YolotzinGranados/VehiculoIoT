@@ -1,5 +1,6 @@
 from fastapi import APIRouter, Depends, Request
 from fastapi.concurrency import run_in_threadpool
+from app.services.guest_recovery_v2 import require_no_guest_reservation
 
 from app.core.dependencies import get_estado_service, get_movimiento_service, get_ws_manager
 from app.core.exceptions import ConflictError
@@ -60,6 +61,7 @@ async def ejecutar_movimiento(
 ):
     owner = getattr(identidad, "id_usuario", None)
     async with manager.command_admission:
+        await run_in_threadpool(require_no_guest_reservation, request.app.state.db)
         if not manager.control_autorizado(id_vehiculo, owner):
             raise ConflictError("Conecta tu sesión de control antes de enviar órdenes")
         if request.app.state.guest_control.is_active():
