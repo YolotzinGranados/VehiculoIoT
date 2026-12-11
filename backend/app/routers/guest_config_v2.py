@@ -28,14 +28,14 @@ def configuration(executor=Depends(get_executor)):
 class GuestConfigurationIn(BaseModel):
     model_config = ConfigDict(extra="forbid")
     habilitado: StrictBool
-    duracion_minutos: int = Field(gt=0, strict=True)
+    duracion_minutos: int = Field(ge=1, le=30, strict=True)
     permitir_control: StrictBool
     permitir_sol: StrictBool
     permitir_demos: StrictBool
     permitir_gemelo_digital: StrictBool
     permitir_laboratorio_cv: StrictBool
     permitir_laboratorio_sensorial: StrictBool
-    max_movimientos_demo: int = Field(gt=0, strict=True)
+    max_movimientos_demo: int = Field(ge=1, le=30, strict=True)
     max_duracion_demo_segundos: int = Field(gt=0, strict=True)
 
 
