@@ -14,7 +14,7 @@ from app.core.exceptions import (
 
 logger = logging.getLogger(__name__)
 
-# Los 21 SP existentes. Cualquier otro nombre se rechaza.
+# Los 29 SP de V2. Cualquier otro nombre se rechaza.
 ALLOWED_PROCEDURES = frozenset({
     # Vehículos
     "sp_crear_vehiculo", "sp_obtener_vehiculos", "sp_obtener_vehiculo",
@@ -31,6 +31,11 @@ ALLOWED_PROCEDURES = frozenset({
     # Movimientos de demo
     "sp_agregar_movimiento_demo", "sp_obtener_movimientos_demo",
     "sp_actualizar_movimiento_demo", "sp_eliminar_movimiento_demo",
+    # Invitados (solo servicios internos autorizados)
+    "sp_obtener_configuracion_invitado", "sp_actualizar_configuracion_invitado",
+    "sp_crear_sesion_invitado", "sp_activar_sesion_invitado",
+    "sp_validar_sesion_invitado", "sp_actualizar_actividad_invitado",
+    "sp_finalizar_sesion_invitado", "sp_expirar_sesiones_invitado",
 })
 
 # Códigos de MySQL que indican pérdida o fallo de conexión
@@ -95,6 +100,8 @@ class StoredProcedureExecutor:
     def _translate(procedure: str, exc: mysql_errors.Error):
         # El detalle completo solo va al log del servidor, nunca al cliente.
         logger.error("Fallo en %s: [%s] %s", procedure, getattr(exc, "errno", "?"), exc)
+        if getattr(exc, "errno", None) == 1644:
+            return ConflictError("La operación no cumple las reglas de la base de datos")
         if isinstance(exc, mysql_errors.IntegrityError):
             return ConflictError("La operación viola una restricción de datos (duplicado o relación)")
         if isinstance(exc, mysql_errors.DataError):
