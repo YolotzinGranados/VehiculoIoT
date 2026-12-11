@@ -391,9 +391,17 @@ async function renderGuestSettings() {
     <div class="admin-section-heading"><div><h2>Acceso temporal sin cuenta</h2>
     <p>Configura permisos y límites. La activación permanece bloqueada durante la integración V2.</p></div></div>
     <section id="guest-settings-data" class="admin-data-panel" aria-live="polite">Consultando configuración…</section>
-    <section id="guest-reservations-data" class="admin-data-panel" aria-live="polite">Consultando reservas…</section>`);
+    <section id="guest-reservations-data" class="admin-data-panel" aria-live="polite">Consultando reservas…</section>
+    <section id="guest-supervision-data" class="admin-data-panel" aria-live="polite">Consultando supervisor…</section>`);
   const target = document.getElementById('guest-settings-data');
   const reservations = document.getElementById('guest-reservations-data');
+  const supervision = document.getElementById('guest-supervision-data');
+  if (supervision) {
+    apiFetch('/admin/invitados/supervision').then(result => {
+      if (!supervision.isConnected) return;
+      supervision.textContent = 'Supervisor: ' + (result.saludable === true ? 'Operativo' : 'No confirmado') + ' · Intervalo: ' + Number(result.intervalo_segundos) + ' s · Pendientes en última consulta: ' + Number(result.pendientes_ultima_consulta);
+    }).catch(error => { supervision.textContent = 'No se pudo consultar el supervisor: ' + error.message; });
+  }
   const enabled = value => value === true || value === 1;
   try {
     const config = await apiFetch('/admin/invitados/configuracion');
