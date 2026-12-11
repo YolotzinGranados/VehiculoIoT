@@ -65,3 +65,9 @@ class Settings(BaseSettings):
 @lru_cache
 def get_settings() -> Settings:
     return Settings()
+
+
+def require_database_v2(settings: Settings) -> None:
+    """Fail closed before creating pools or accepting traffic on the V2 branch."""
+    if settings.db_name != "vehiculo_iot_v2":
+        raise RuntimeError("Arranque V2 cancelado: DB_NAME debe ser vehiculo_iot_v2")
